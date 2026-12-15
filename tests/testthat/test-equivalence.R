@@ -13,9 +13,8 @@ test_that("R and Python preprocess and consolidate to the same data and labels",
   py_dir <- file.path(d, "py")
   dir.create(r_dir)
   con <- db_connect(file.path(r_dir, "catalogue.sqlite"))
-  for (x in list(list("ggs2-at-wave1", AT, "at"), list("ggs2-nl-wave1", NL, "nl"))) {
-    db_upsert(con, x[[1]], parse_dataset(x[[2]], x[[1]]))
-  }
+  found <- parse_files(api_files())$found
+  for (s in c("ggs2-at-wave1", "ggs2-nl-wave1")) db_upsert(con, s, found[[s]])
   rows <- db_select(con, downloadable = TRUE)
   raw <- file.path(r_dir, "download/raw")
   labelled_dta(file.path(raw, "ggs-ii/w1/at/ggs2_w1_at_v1.1/data/at.dta"),

@@ -2,12 +2,12 @@
 % Please edit documentation in R/client.R
 \name{ggp_client}
 \alias{ggp_client}
-\title{A client for the GGP data portal}
+\title{A client for the GGP data API}
 \usage{
 ggp_client(
   data_dir = "data",
-  access_url = NULL,
-  concurrency = 8,
+  api_key = NULL,
+  concurrency = 4,
   project = NULL,
   round = NULL,
   wave = NULL,
@@ -20,8 +20,10 @@ ggp_client(
 \arguments{
 \item{data_dir}{Where everything is kept.}
 
-\item{access_url}{The access link the portal e-mails you, for scripts that cannot ask. Better leave it out and paste
-the link when \code{\link[=ggp_login]{ggp_login()}} asks (hidden). It works like a password: it is never logged, stored or shown.}
+\item{api_key}{Your personal API key, created on the portal under your account. Default: the \code{GGP_API_KEY}
+environment variable, the better place for it. Without a key, \code{\link[=ggp_sync]{ggp_sync()}} lists the public catalogue and
+downloads of protected files fail. It works like a password: it is never logged, stored or shown, and is sent to
+the GGP API only.}
 
 \item{concurrency}{How many downloads, and how many files processed, at a time.}
 
@@ -40,7 +42,7 @@ touched.}
 A \code{ggp_client}.
 }
 \description{
-Holds the catalogue (\code{data_dir/catalogue.sqlite}), the rows your filters select, and the portal session. Pass it
+Holds the catalogue (\code{data_dir/catalogue.sqlite}), the rows your filters select, and your API key. Pass it
 to the steps with the pipe:
 }
 \details{
@@ -54,7 +56,7 @@ p |> ggp_consolidate()
 The client changes in place: \code{ggp_rows(p)} shows the rows as they are after the last step. Steps are logged to
 \code{data_dir/ggpclient.log}; set \code{options(ggpclient.verbose = TRUE)} to see every line on screen too. Downloads go to
 \code{data_dir/download/raw}, FFS conversions and parquet files to \code{data_dir/download/processed}, stacked files to
-\code{data_dir/download/consolidated}; the catalogue, session and log stay in \code{data_dir}.
+\code{data_dir/download/consolidated}; the catalogue and log stay in \code{data_dir}.
 }
 \examples{
 \dontrun{

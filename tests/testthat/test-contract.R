@@ -1,5 +1,5 @@
 # The fixtures shared with the Python package (tests/testthat/fixtures, copied from ggp_client/tests/fixtures):
-# portal pages, an FFS dataset and a label case, with the results both packages must give.
+# an API answer, an FFS dataset and a label case, with the results both packages must give.
 
 fixture <- function(...) testthat::test_path("fixtures", ...)
 read_expected <- function(name) jsonlite::read_json(fixture("expected", name))
@@ -17,13 +17,6 @@ sort_names <- function(x) {
 canon <- function(x) sort_names(jsonlite::fromJSON(jsonlite::toJSON(x, auto_unbox = TRUE, na = "null", null = "null", digits = NA),
                                                    simplifyVector = FALSE))
 
-html <- function(name) paste(readLines(fixture("portal", paste0(name, ".html")), encoding = "UTF-8", warn = FALSE), collapse = "\n")
-
-with_arrays <- function(d) { # a one-element vector is a JSON array in the expected files
-  d$other_versions <- as.list(d$other_versions)
-  d
-}
-
 test_that("parsing gives what the Python package gives", {
   want <- read_expected("parse.json")
   slugs <- lapply(stats::setNames(names(want$slugs), names(want$slugs)), \(s) {
@@ -31,10 +24,8 @@ test_that("parsing gives what the Python package gives", {
     c(p, naming(p, s, p$version))
   })
   expect_equal(canon(slugs), sort_names(want$slugs))
-  expect_equal(parse_catalog(html("catalog")), unlist(want$catalog))
-  got <- lapply(stats::setNames(names(want$datasets), names(want$datasets)), \(s) with_arrays(parse_dataset(html(s), s)))
-  expect_equal(canon(got), sort_names(want$datasets))
-  expect_equal(canon(lapply(parse_access(html("form")), with_arrays)), sort_names(want$access))
+  x <- parse_files(jsonlite::read_json(fixture("api", "files.json")))
+  expect_equal(canon(list(datasets = x$found, skipped = x$skipped)), sort_names(want$files))
 })
 
 test_that("harmonized labels are what the Python package gives", {

@@ -11,7 +11,7 @@ ggp_rows(p)
 }
 \value{
 A data frame with one row per file: its dataset (\code{slug}, \code{project}, \code{round}, \code{series}, \code{wave}, \code{country},
-\code{version}, ...), the file (\code{download_id}, \code{url}, \code{size_mb}) and where it is on disk (\code{local_path}, \code{fetched}).
+\code{version}, ...), the file (\code{download_id}, \code{url}, \code{sha256}) and where it is on disk (\code{local_path}, \code{fetched}).
 Read from the catalogue each time, so it is current after \code{\link[=ggp_download]{ggp_download()}} too, also when that ran in the background.
 }
 \description{

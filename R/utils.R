@@ -1,9 +1,7 @@
 `%||%` <- function(x, y) if (is.null(x)) y else x
 
-# an absolute URL stays as it is; a path is joined to the portal
-abs_url <- function(href) {
-  ifelse(grepl("^https?://", href), href, paste0(ggp_base(), ifelse(startsWith(href, "/"), "", "/"), href))
-}
+# the SHA-256 of raw bytes or a connection, as plain lower-case hex
+sha256_hex <- function(x) unclass(as.character(openssl::sha256(x)))
 
 # paths as folders and files use them: forward slashes, whatever the system
 posix <- function(x) gsub("\\\\", "/", x)
@@ -18,7 +16,7 @@ atomic <- function(target, write) {
 }
 
 #' One log line: to the client's log file (`log`, a path, or NULL for none), and to the screen when it matters
-#' (warnings, errors) or when `ggpclient.verbose` is TRUE. Never put an access link in a message: it works as a password.
+#' (warnings, errors) or when `ggpclient.verbose` is TRUE. Never put the API key in a message: it works as a password.
 #' @noRd
 ggp_log <- function(log, level, msg, ...) {
   msg <- sprintf(msg, ...)

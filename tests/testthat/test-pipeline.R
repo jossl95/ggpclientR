@@ -120,18 +120,17 @@ test_that("the GGS pipeline: download, preprocess, consolidate, Stata", {
   dta <- file.path(d, "AT_w1.dta")  # a real labelled file in the fake AT download
   labelled_dta(dta, data.frame(age = c(1, 2, NA), aut01_2101 = c(1, 1, 1), note = c("a", "b", strrep("x", 3000))),
                labels = list(age = "Age group", aut01_2101 = "AT only", note = "Note"), value_labels = list(age = c(young = 1, old = 2)))
-  local_portal(at_zip = make_zip(list("Data/AT_w1.dta" = readBin(dta, "raw", file.size(dta)), "Data/AT_w1.sav" = "sav")))
+  local_api(at_zip = make_zip(list("Data/AT_w1.dta" = readBin(dta, "raw", file.size(dta)), "Data/AT_w1.sav" = "sav")))
   unlink(dta)
   data <- file.path(d, "data")
   run <- function() {
-    p <- ggp_client(data, token(), project = "ggs")
+    p <- ggp_client(data, KEY, project = "ggs")
     ggp_sync(p)
-    ggp_login(p)
     list(download = ggp_download(p, ext = "dta"), preprocess = ggp_preprocess(p), consolidate = ggp_consolidate(p),
          stata = ggp_stata(p))
   }
   steps <- suppressMessages(run())
-  expect_equal(steps$download$failed$name, "ggs2-nl-wave1")  # the fake NL file is a web page: reported
+  expect_equal(steps$download$failed$name, "ggs2-nl-wave1")  # the fake NL file needs an agreement: reported
   expect_equal(c(steps$download$done, steps$stata$done), c(1, 1))
   expect_equal(tree(file.path(data, "download/raw")), "ggs-ii/w1/at/ggs2_w1_at_v1.1.dta")  # GGS only, dta only
   cons <- file.path(data, "download/consolidated")
@@ -157,7 +156,7 @@ test_that("steps can run in the background", {
   d <- withr::local_tempdir()
   labelled_dta(file.path(d, "download/raw/ggs-ii/w1/at/ggs2_w1_at_v1.1/a.dta"), data.frame(age = c(30, 40)))
   con <- db_connect(file.path(d, "catalogue.sqlite"))
-  db_upsert(con, "ggs2-at-wave1", parse_dataset(AT, "ggs2-at-wave1"))
+  db_upsert(con, "ggs2-at-wave1", parse_files(api_files())$found[["ggs2-at-wave1"]])
   db_mark_downloaded(con, 95L, "ggs-ii/w1/at/ggs2_w1_at_v1.1", "dta")
   DBI::dbDisconnect(con)
   p <- ggp_client(d, project = "ggs")

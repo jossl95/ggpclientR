@@ -11,22 +11,22 @@ vignette: >
 knitr::opts_chunk$set(eval = FALSE, collapse = TRUE, comment = "#>")
 ```
 
-ggpclient downloads the data of the [GGP data portal](https://www.ggp-i.org), labels it, and stacks the countries of each
+ggpclient downloads the data of the [GGP data API](https://www.ggp-i.org/api/v1/docs), labels it, and stacks the countries of each
 round and wave. It is the R version of the Python package
 [ggp_client](https://jossl95.github.io/ggp_client/): same steps, same folders, same files.
 
 ## The workflow
 
-The access link the portal e-mails you works like a password and is valid for seven days. `p |> ggp_login()` asks for
-it (hidden); it is never kept in the environment.
+Downloading needs your personal API key, created on the portal under your account. Put it in the `GGP_API_KEY`
+environment variable (in `~/.Renviron`), not in a script: it works like a password. Every download is checked against
+its SHA-256.
 
 ```{r}
 library(ggpclient)
 
 p <- ggp_client(project = "ggs", round = 2) # data_dir defaults to "data"
 
-p |> ggp_login()               # paste the access link (hidden); the session is saved
-p |> ggp_sync()                # index the portal
+p |> ggp_sync()                # index the API's catalogue
 ggp_rows(p)                    # one row per file
 p |> ggp_download(ext = "dta") # done, skipped, failed
 p |> ggp_preprocess()          # each file to parquet + meta.json

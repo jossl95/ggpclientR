@@ -13,7 +13,7 @@ ggp_preprocess(p, rows = NULL, async = FALSE)
 
 \item{async}{Run in a background R process (needs the mirai package) and return a mirai at once; \code{m[]} waits for
 the result. A step that fails returns an error value (\code{mirai::is_error_value()}), not a result. Several steps can run at the same time, for example
-downloads of one round while another is processed. Log in first: the background process uses the saved session.}
+downloads of one round while another is processed.}
 }
 \value{
 A \code{ggp_result}.

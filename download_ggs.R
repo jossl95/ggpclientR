@@ -9,14 +9,14 @@
 # 3. consolidate per round and wave: <series>_<wave>.parquet and .meta.json      -> data/download/consolidated
 # 4. the same as Stata, with the variable and value labels applied: <series>_<wave>.dta
 #
-# Asks for the emailed access link if there is no valid session (see the README). Work already done is kept.
+# Needs your personal API key in GGP_API_KEY (see the README). Every file is checked against its SHA-256.
+# Work already done is kept.
 # Progress is logged in <data_dir>/ggpclient.log. Exits with 1 if any step failed for any file.
 library(ggpclient)
 
 data_dir <- commandArgs(trailingOnly = TRUE)[1]
 p <- ggp_client(if (is.na(data_dir)) "data" else data_dir, project = "ggs") # project GGS is rounds 1 and 2
 
-p |> ggp_login()
 p |> ggp_sync()
 
 steps <- list(

@@ -1,4 +1,4 @@
-# SQLite catalogue: one row per dataset page (version), one row per download file.
+# SQLite catalogue: one row per dataset release (version), one row per download file.
 # The same schema as the Python package: a catalogue.sqlite made by either is read by both.
 
 SCHEMA <- c(
@@ -15,6 +15,7 @@ SCHEMA <- c(
      download_id INTEGER PRIMARY KEY,
      dataset_id INTEGER NOT NULL REFERENCES dataset(id),
      label TEXT, size_mb REAL, url TEXT NOT NULL,
+     sha256 TEXT,
      local_path TEXT,
      fetched TEXT,
      downloaded_at TEXT)"
@@ -24,8 +25,9 @@ db_connect <- function(path) {
   con <- DBI::dbConnect(RSQLite::SQLite(), path)
   DBI::dbExecute(con, "PRAGMA busy_timeout = 10000") # background steps share the file: wait, do not fail
   for (s in SCHEMA) DBI::dbExecute(con, s)
-  if (!"fetched" %in% DBI::dbGetQuery(con, "PRAGMA table_info(file)")$name) { # made by an older version
-    DBI::dbExecute(con, "ALTER TABLE file ADD COLUMN fetched TEXT")
+  have <- DBI::dbGetQuery(con, "PRAGMA table_info(file)")$name
+  for (col in setdiff(c("fetched", "sha256"), have)) { # made by an older version
+    DBI::dbExecute(con, sprintf("ALTER TABLE file ADD COLUMN %s TEXT", col))
   }
   con
 }
@@ -43,7 +45,7 @@ db_upsert <- function(con, slug, d) {
     country = p$country, country_name = d$country_name, version = version,
     is_latest = as.integer(is.na(p$version)), upcoming = as.integer(p$upcoming), title = d$title,
     collected_from = d$collected_from, collected_to = d$collected_to,
-    colectica_url = d$colectica_url, page_url = d$page_url %||% page_url(slug),
+    colectica_url = d$colectica_url, page_url = d$page_url %||% paste0(ggp_base(), FILES_PATH),
     rel_dir = nm$rel_dir, stem = nm$stem, synced_at = now_utc()
   )
   sets <- paste(sprintf("%s=excluded.%s", setdiff(names(row), "slug"), setdiff(names(row), "slug")), collapse = ", ")
@@ -52,12 +54,12 @@ db_upsert <- function(con, slug, d) {
                  params = row)
   id <- DBI::dbGetQuery(con, "SELECT id FROM dataset WHERE slug = ?", params = list(slug))$id
   for (f in d$files) {
-    DBI::dbExecute(con, "INSERT INTO file(download_id, dataset_id, label, size_mb, url) VALUES(?,?,?,?,?)
+    DBI::dbExecute(con, "INSERT INTO file(download_id, dataset_id, label, size_mb, url, sha256) VALUES(?,?,?,?,?,?)
                          ON CONFLICT(download_id) DO UPDATE SET dataset_id=excluded.dataset_id,
-                         label=excluded.label, size_mb=excluded.size_mb, url=excluded.url",
-                   params = list(f$download_id, id, f$label, f$size_mb, f$url))
+                         label=excluded.label, size_mb=excluded.size_mb, url=excluded.url, sha256=excluded.sha256",
+                   params = list(f$download_id, id, f$label, f$size_mb, f$url, f$sha256 %||% NA_character_))
   }
-  if (length(d$files)) { # a link replaced on the page; a page with no link at all keeps its old rows
+  if (length(d$files)) { # a file replaced in the catalogue
     keep <- vapply(d$files, \(f) f$download_id, integer(1))
     DBI::dbExecute(con, sprintf("DELETE FROM file WHERE dataset_id = ? AND download_id NOT IN (%s)",
                                 paste(rep("?", length(keep)), collapse = ",")), params = c(list(id), as.list(keep)))
@@ -127,8 +129,8 @@ db_select <- function(con, project = NULL, round = NULL, wave = NULL, country = 
     args <- c(args, as.list(unlist(ranges)))
   }
   if (!all_versions) where <- c(where, "d.is_latest = 1")
-  if (downloadable) where <- c(where, "f.url IS NOT NULL")
-  sql <- paste("SELECT d.*, f.download_id, f.label, f.size_mb, f.url, f.local_path, f.fetched,",
+  if (downloadable) where <- c(where, "f.sha256 IS NOT NULL") # a checksum-pinned link from the API
+  sql <- paste("SELECT d.*, f.download_id, f.label, f.size_mb, f.url, f.sha256, f.local_path, f.fetched,",
                "(SELECT COUNT(*) FROM file WHERE dataset_id = d.id) AS n_files",
                "FROM dataset d LEFT JOIN file f ON f.dataset_id = d.id")
   if (length(where)) sql <- paste(sql, "WHERE", paste(where, collapse = " AND "))

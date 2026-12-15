@@ -14,30 +14,26 @@ pak::pak("jossl95/ggpclientR")
 Downloading, unpacking and preprocessing run in background R processes ([mirai](https://mirai.r-lib.org)) that load the
 installed package, so install it rather than only `devtools::load_all()`-ing it.
 
-## Log in
+## API key
 
-Downloading needs the access link the portal e-mails you (request it on the portal's login page). The link is valid
-for seven days and works like a password, so it is only asked for: there is no environment variable for it, and it is
-never stored or logged.
+Downloading needs your personal API key. Create one on the portal, under your account
+([API keys](https://www.ggp-i.org/form/account/api-keys/)), and set it as the environment variable `GGP_API_KEY` in
+`~/.Renviron` (`usethis::edit_r_environ()` opens it), then restart R:
 
-```r
-p <- ggp_client()
-p |> ggp_login()      # asks you to paste the link; the input is hidden
+```
+GGP_API_KEY=...
 ```
 
-The session is saved in `data/.session.json` (readable only by you) and reused, so the link is needed once. ggpclient
-looks for a login in this order:
-
-1. the saved session, if it still works (also one made by the Python package, which uses the same file);
-2. the `access_url` argument of `ggp_client()`, for scripts that cannot ask;
-3. otherwise it asks (input hidden, needs the askpass package). With no terminal to ask on it stops with an error of
-   class `ggp_login_error`.
+`ggp_client()` reads it from there; `ggp_client(api_key = ...)` overrides it. Without a key, `ggp_sync()` still lists
+the public catalogue, and a download of a protected file fails with "A personal API key is required". A key the API
+does not accept stops `ggp_sync()` with an error of class `ggp_api_key_error`.
 
 ::: {.callout-warning}
-Do not type the link in a script: it stays in your history. Syncing and downloading log in by themselves when needed.
+The API key works like a password. Keep it out of scripts and repositories: `~/.Renviron` is the place for it.
+ggpclient never writes it to its log or catalogue, and sends it to the GGP API only.
 :::
 
-## Index the portal
+## Index the catalogue
 
 ```r
 p <- ggp_client()
@@ -45,8 +41,11 @@ p |> ggp_sync()                         # all datasets into data/catalogue.sqlit
 ggp_rows(p)                             # one row per file
 ```
 
-`ggp_sync()` reads the public dataset pages, then logs in to add the Harmonized Histories and Additional Datasets, which
-the portal lists only on the logged-in data access page. Without a login it indexes the rest and says what it skipped.
+`ggp_sync()` reads the API's file list (`/api/v1/files`) in one request: every release of every dataset, with its
+checksum-pinned download link. The newest release of a dataset is the dataset itself (`ggs2-at-wave1`), older ones get
+their version (`ggs2-at-wave1-v1-0`). Files the API lists without a download link (awaiting verification) are left out,
+with a warning. Each row of `ggp_rows(p)` has the file's `url` and `sha256`: save them with your analysis to pin exactly
+the file you used.
 
 ## Filters
 
@@ -55,9 +54,9 @@ not matter, and a value that is not in the catalogue is an error, not an empty r
 
 | filter | values |
 |---|---|
-| `project` | `"ggs"`, `"ffs"`, `"hh"` (Harmonized Histories), `"other"` (Additional Datasets), `"teaching"` |
+| `project` | `"ggs"`, `"ffs"`, `"teaching"` |
 | `round` | `1`, `2` (or `"i"`, `"ii"`) |
-| `wave` | `"w1"`, `"w2"`, `"pilot"`, ...; for `hh` and `other` the dataset name, e.g. `"nkps"` |
+| `wave` | `"w1"`, `"w2"`, `"pilot"`, ...; for `teaching` the level, e.g. `"starter"` |
 | `country` | two-letter codes: `"nl"`, `"at"`, ... |
 | `ids` | catalogue ids and ranges: `"3-12,20"` |
 | `all_versions` | `TRUE` also gives superseded versions (default: the latest only) |

@@ -1,3 +1,17 @@
+# ggpclient 0.3.0
+
+* The catalogue and the downloads come from the GGP data API (`/api/v1`). `ggp_sync()` reads the file list in one
+  request: every release of every dataset, with its SHA-256. The newest release is the dataset (`ggs2-at-wave1`),
+  older ones get their version (`ggs2-at-wave1-v1-0`).
+* Downloads use your personal API key, from `GGP_API_KEY` or `ggp_client(api_key = )`, and the checksum-pinned link
+  (`/api/v1/files/<id>/download?sha256=...`); each file is checked against its SHA-256 before it is unpacked. A file
+  that changed on the server is refused (HTTP 409); a rate limit (HTTP 429) waits and tries again.
+* `ggp_login()`, the e-mailed access link and `.session.json` are gone. The catalogue gains `file.sha256`; rows from an
+  older catalogue are downloadable again after one `ggp_sync()`.
+* The Harmonized Histories and Additional Datasets, which only the portal's logged-in page listed, are not indexed
+  until the API lists them. Titles, collection dates, Colectica links and sizes are no longer filled in.
+* No longer needs askpass, curl or xml2; needs openssl (already used by httr2).
+
 # ggpclient 0.2.0
 
 * Datafiles are saved in the country folder, named after their dataset: `download/raw/ggs-ii/w1/at/ggs2_w1_at_v1.1.dta`

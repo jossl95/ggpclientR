@@ -1,8 +1,11 @@
 # Pure parsing and naming helpers: no network, no database.
 
 ggp_base <- function() sub("/+$", "", getOption("ggpclient.base", "https://www.ggp-i.org"))
-catalog_url <- function() paste0(ggp_base(), "/data-catalog/")
-page_url <- function(slug) paste0(ggp_base(), "/dataset/", slug, "/")
+FILES_PATH <- "/api/v1/files" # every file of every release; the key adds what only it may see
+# the catalogue's download_url: a file pinned to its SHA-256, so a changed file fails instead of being saved
+DOWNLOAD_PATH <- "^/api/v1/files/[0-9]+/download[?]sha256=([0-9a-f]{64})$"
+SAFE_ID <- "^[a-z0-9]+(?:-[a-z0-9]+)*$" # API dataset ids become folder names: nothing else gets in
+SAFE_VERSION <- "^[0-9]+(?:\\.[0-9]+)*$"
 
 # slug key -> project, round, series folder name
 SERIES <- list(
@@ -11,15 +14,11 @@ SERIES <- list(
   ffs = list("FFS", NA_integer_, "FFS")
 )
 NO_WAVE <- "thefamilyandfertilitysurvey" # FFS is one survey per country
-# sections listed only on the logged-in data access page, with no dataset page: heading -> slug key
-ACCESS_SECTIONS <- c("Harmonized Histories" = "hh", "Additional Datasets" = "other")
+NO_COUNTRY <- c("hh", "other") # Harmonized Histories and Additional Datasets, as older versions named them
 
 # ggs2-at-wave1, ggs2-at-wave1-v1-0 (older version), upcoming-ggs2-fr-wave1
 SLUG_RE <- paste0("^(?<upcoming>upcoming-)?(?<key>[a-z0-9]+)-(?<cc>[a-z]{2})-",
-                  "(?<wave>[a-z0-9]+?)(?:-v(?<ver>\\d+-\\d+))?$")
-DOWNLOAD_HREF <- "/form/download/(\\d+)"
-SIZE_RE <- "(?s)(.+?),\\s*([\\d.]+)\\s*([KMG]B)\\b"
-UNIT_MB <- c(KB = 1 / 1024, MB = 1, GB = 1024)
+                  "(?<wave>[a-z0-9]+?)(?:-v(?<ver>\\d+(?:-\\d+)*))?$")
 
 # the named capture groups of the first match of pattern in x, or NULL
 re_match <- function(pattern, x, ignore.case = FALSE) {
@@ -65,7 +64,7 @@ slugs_from_hrefs <- function(hrefs) {
 parse_slug <- function(slug) {
   key <- sub("-.*$", "", slug)
   name <- sub("^[^-]*-?", "", slug)
-  if (key %in% ACCESS_SECTIONS) { # hh-..., other-...: no country or wave, the name stands in for the wave
+  if (key %in% NO_COUNTRY) { # hh-..., other-...: no country or wave, the name stands in for the wave
     return(list(key = key, project = toupper(key), round = NA_integer_, series = toupper(key), country = "",
                 wave = name, version = NA_character_, upcoming = FALSE))
   }
@@ -77,7 +76,7 @@ parse_slug <- function(slug) {
   s <- SERIES[[m[["key"]]]] %||% list(toupper(m[["key"]]), NA_integer_, toupper(m[["key"]]))
   list(key = m[["key"]], project = s[[1]], round = s[[2]], series = s[[3]], country = toupper(m[["cc"]]),
        wave = if (m[["wave"]] %in% NO_WAVE) "" else sub("^wave", "w", m[["wave"]]),
-       version = if (nzchar(m[["ver"]])) sub("-", ".", m[["ver"]]) else NA_character_,
+       version = if (nzchar(m[["ver"]])) gsub("-", ".", m[["ver"]], fixed = TRUE) else NA_character_,
        upcoming = nzchar(m[["upcoming"]]))
 }
 
@@ -104,147 +103,64 @@ sort_slugs <- function(slugs) {
 
 `%|NA|%` <- function(x, y) if (length(x) == 0 || is.na(x)) y else x
 
-html_text <- function(node, sep) {
-  paste(xml2::xml_text(xml2::xml_find_all(node, ".//text()[not(ancestor::script or ancestor::style)]")),
-        collapse = sep)
+version_key <- function(v) {
+  as.integer(strsplit(if (is.null(v) || is.na(v) || !nzchar(v)) "0" else v, ".", fixed = TRUE)[[1]])
 }
 
-#' All dataset slugs linked from the catalogue page, in page order
-#' @noRd
-parse_catalog <- function(html) {
-  hrefs <- xml2::xml_attr(xml2::xml_find_all(xml2::read_html(html), "//a[@href]"), "href")
-  s <- slugs_from_hrefs(hrefs)
-  unique(s[!is.na(s)])
-}
-
-field <- function(text, label) {
-  m <- regexec(paste0("(?m)^[ \\t]*", label, ":\\s*([^\\n]+)"), text, perl = TRUE)
-  m <- regmatches(text, m)[[1]]
-  if (length(m)) trimws(m[2]) else NA_character_
-}
-
-# "Monday, October 31, 2022" and "October 31, 2022" as ISO dates; anything else is returned as it is
-parse_date <- function(s) {
-  m <- re_match("^(?:[A-Za-z]+,\\s*)?(?<month>[A-Za-z]+)\\s+(?<day>\\d{1,2}),\\s*(?<year>\\d{4})$", trimws(s))
-  month <- if (is.null(m)) NA_integer_ else match(tolower(m[["month"]]), tolower(month.name))
-  if (is.na(month)) {
-    return(trimws(s))
-  }
-  sprintf("%s-%02d-%02d", m[["year"]], month, as.integer(m[["day"]]))
-}
-
-download_links <- function(node) {
-  a <- xml2::xml_find_all(node, ".//a[contains(@href, '/form/download/')]")
-  a[grepl(DOWNLOAD_HREF, xml2::xml_attr(a, "href"), perl = TRUE)]
-}
-
-download_id <- function(a) {
-  as.integer(re_match(DOWNLOAD_HREF, xml2::xml_attr(a, "href"))[[1]])
-}
-
-downloads <- function(doc) {
-  files <- list()
-  for (a in as.list(download_links(doc))) {
-    did <- download_id(a)
-    label <- NA_character_
-    size <- NA_real_
-    # nearest ancestor that holds this one link plus a size
-    for (el in rev(as.list(xml2::xml_find_all(a, "ancestor::*")))) {
-      if (length(download_links(el)) > 1) {
-        break
-      }
-      txt <- squish(html_text(el, " "))
-      txt <- sub("^.*Downloads:", "", txt)
-      m <- regexec(SIZE_RE, txt, perl = TRUE)
-      m <- regmatches(txt, m)[[1]]
-      if (length(m)) {
-        label <- trimws(m[2])
-        if (nchar(label) > 200) label <- NA_character_
-        size <- round(as.numeric(m[3]) * UNIT_MB[[m[4]]], 2)
-        break
-      }
+# a before b, as Python compares tuples: number by number, a shorter one that is a prefix first
+version_less <- function(a, b) {
+  for (i in seq_len(min(length(a), length(b)))) {
+    if (a[i] != b[i]) {
+      return(a[i] < b[i])
     }
-    files[[as.character(did)]] <- list(download_id = did, url = abs_url(xml2::xml_attr(a, "href")),
-                                       label = label, size_mb = size)
   }
-  unname(files)
+  length(a) < length(b)
 }
 
-parse_dataset <- function(html, slug) {
-  doc <- xml2::read_html(html)
-  text <- html_text(doc, "\n")
-  h1 <- xml2::xml_find_first(doc, "//h1")
-  title <- if (inherits(h1, "xml_missing")) NA_character_ else squish(xml2::xml_text(h1))
-
-  version <- re_match("^(?<v>\\d+(?:\\.\\d+)*)", field(text, "Version") %|NA|% "")[["v"]]
-  if (is.null(version) && !is.na(title)) {
-    version <- re_match("\\bv(?<v>\\d+(?:\\.\\d+)+)\\s*$", title)[["v"]]
-  }
-  version <- version %||% NA_character_
-
-  dates <- strsplit(field(text, "Data Collection Date") %|NA|% "", "\\s+-\\s+", perl = TRUE)[[1]]
-  dates <- if (length(dates)) dates else ""
-  links <- xml2::xml_find_all(doc, "//a[@href]")
-  links <- links[grepl("colectica\\.org/item", xml2::xml_attr(links, "href"), ignore.case = TRUE)]
-  explore <- grepl("explore", xml2::xml_text(links), ignore.case = TRUE)
-  colectica <- if (length(links)) xml2::xml_attr(links[[if (any(explore)) which(explore)[1] else 1]], "href") else NA_character_
-
-  base <- sub("-v\\d+-\\d+$", "", slug) # other versions of the same dataset
-  hrefs <- xml2::xml_attr(xml2::xml_find_all(doc, "//a[@href]"), "href")
-  s <- slugs_from_hrefs(hrefs)
-  same <- !is.na(s) & s != slug & startsWith(s, base) & grepl("^(-v\\d+-\\d+)?$", substring(s, nchar(base) + 1L))
-  others <- sort(unique(s[same]), method = "radix")
-
-  list(
-    title = title,
-    country_name = if (is.na(title)) NA_character_ else strsplit(title, "\\s+[\u2013-]\\s+", perl = TRUE)[[1]][1],
-    version = version,
-    collected_from = if (nzchar(dates[1])) parse_date(dates[1]) else NA_character_,
-    collected_to = if (length(dates) > 1) parse_date(dates[2]) else NA_character_,
-    colectica_url = colectica,
-    files = downloads(doc),
-    other_versions = others
-  )
-}
-
-#' Datasets listed only on the logged-in data access page, by slug: one per heading, one file per row
+#' The API's file list as datasets by slug, and the files left out: list(found = list(slug = dataset),
+#' skipped = list(file = reason))
 #'
-#' These sections are hidden behind a "Show N datasets" button, but the rows are in the HTML. Each list appears
-#' twice (all, then split in columns), so rows are merged by download id.
+#' A dataset id (ggs2-at-wave1) lists every release. The newest is the dataset itself, an older one gets
+#' -v<version> (ggs2-at-wave1-v1-0), as the portal names its pages. Files of one release are one dataset with
+#' several files. A file without a checksum-pinned download_url (awaiting verification) is left out, and so is one
+#' whose id or version could not be a folder name.
 #' @noRd
-parse_access <- function(html) {
-  doc <- xml2::read_html(html)
-  found <- list()
-  for (h2 in as.list(xml2::xml_find_all(doc, "//h2"))) {
-    key <- ACCESS_SECTIONS[squish(xml2::xml_text(h2))]
-    if (is.na(key)) {
-      next
-    }
-    scope <- xml2::xml_find_first(h2, "ancestor::section[1]")
-    if (inherits(scope, "xml_missing")) scope <- xml2::xml_parent(h2)
-    for (h3 in as.list(xml2::xml_find_all(scope, ".//h3"))) {
-      title <- squish(xml2::xml_text(h3))
-      slug <- paste0(key, "-", gsub("^-|-$", "", gsub("[^a-z0-9]+", "-", tolower(title))))
-      d <- found[[slug]] %||% list(title = title, country_name = NA_character_, version = NA_character_,
-                                    collected_from = NA_character_, collected_to = NA_character_,
-                                    colectica_url = NA_character_, page_url = paste0(ggp_base(), "/form/"),
-                                    files = list(), other_versions = character())
-      for (li in as.list(xml2::xml_find_all(xml2::xml_find_first(h3, "following::ul[1]"), ".//li"))) {
-        a <- download_links(li)
-        if (length(a)) {
-          did <- download_id(a[[1]])
-          div <- xml2::xml_find_first(li, ".//div")
-          d$files[[as.character(did)]] <- list(
-            download_id = did, url = abs_url(xml2::xml_attr(a[[1]], "href")),
-            label = if (inherits(div, "xml_missing")) NA_character_ else squish(xml2::xml_text(div)),
-            size_mb = NA_real_)
-        }
-      }
-      found[[slug]] <- d
+parse_files <- function(entries) {
+  ok <- list()
+  skipped <- list()
+  for (e in entries) {
+    ver <- e$version %||% ""
+    name <- sub("  ", " ", sprintf("%s %s (file %s)", e$dataset_id %||% "None", ver, e$id %||% "None"), fixed = TRUE)
+    url <- e$download_url %||% ""
+    pinned <- grepl(DOWNLOAD_PATH, url, perl = TRUE) && identical(sub(DOWNLOAD_PATH, "\\1", url, perl = TRUE), e$sha256)
+    if (!pinned) {
+      skipped[[name]] <- "no checksum-pinned download link yet (awaiting verification)"
+    } else if (!grepl(SAFE_ID, e$dataset_id %||% "", perl = TRUE) ||
+               !grepl(SAFE_VERSION, if (nzchar(ver)) ver else "0", perl = TRUE)) {
+      skipped[[name]] <- "dataset id or version is not a safe folder name"
+    } else {
+      ok[[length(ok) + 1L]] <- e
     }
   }
-  lapply(found, \(d) {
-    d$files <- unname(d$files)
-    d
-  })
+  newest <- list()
+  for (e in ok) {
+    k <- version_key(e$version)
+    if (is.null(newest[[e$dataset_id]]) || version_less(newest[[e$dataset_id]], k)) newest[[e$dataset_id]] <- k
+  }
+  found <- list()
+  for (e in ok[order(vapply(ok, \(e) as.numeric(e$id), numeric(1)))]) {
+    ds <- e$dataset_id
+    version <- if (nzchar(e$version %||% "")) e$version else NA_character_
+    latest <- identical(version_key(version), newest[[ds]])
+    slug <- if (latest) ds else paste0(ds, "-v", gsub(".", "-", version %|NA|% "0", fixed = TRUE))
+    d <- found[[slug]] %||% list(title = NA_character_, country_name = NA_character_, version = version,
+                                  collected_from = NA_character_, collected_to = NA_character_,
+                                  colectica_url = NA_character_, files = list(),
+                                  page_url = sprintf("%s/api/v1/datasets/%s/%s", ggp_base(), ds,
+                                                     if (latest) "latest" else paste0("v", version)))
+    d$files[[length(d$files) + 1L]] <- list(download_id = as.integer(e$id), url = paste0(ggp_base(), e$download_url),
+                                            label = e$filename %||% NA_character_, size_mb = NA_real_, sha256 = e$sha256)
+    found[[slug]] <- d
+  }
+  list(found = found, skipped = skipped)
 }

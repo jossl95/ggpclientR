@@ -10,8 +10,7 @@ library(ggpclient)
 
 p <- ggp_client(project = "ggs", round = 2)   # data_dir defaults to "data"
 
-p |> ggp_login()                              # paste the access link (hidden), once
-p |> ggp_sync()
+p |> ggp_sync()                               # needs GGP_API_KEY set, see Getting started
 nrow(ggp_rows(p)) |> cat("files\n")
 p |> ggp_download(ext = "dta")                # done, skipped, failed
 p |> ggp_preprocess()
@@ -26,7 +25,7 @@ as one streaming run.
 
 ```
 data/
-├── catalogue.sqlite, .session.json, ggpclient.log
+├── catalogue.sqlite, ggpclient.log
 └── download/
     ├── raw/ggs-ii/w1/at/ggs2_w1_at_v1.1.dta                  as downloaded, named after the dataset
     ├── processed/ggs-ii/w1/at/ggs2_w1_at_v1.1.parquet

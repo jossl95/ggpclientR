@@ -9,14 +9,16 @@ ggp_sync(p, dump = NULL)
 \arguments{
 \item{p}{A \code{\link[=ggp_client]{ggp_client()}}.}
 
-\item{dump}{A folder to save the pages in (for tests and bug reports).}
+\item{dump}{A folder to save the API's answer in (\code{files.json}, for tests and bug reports).}
 }
 \value{
-A \code{ggp_result}: \code{done} is the number of datasets indexed, \code{failed} says which pages failed and why,
-\code{found} holds what was parsed.
+A \code{ggp_result}: \code{done} is the number of datasets indexed, \code{skipped} the number of files left out (which,
+and why, in \code{left_out}), \code{found} holds what was parsed.
 }
 \description{
-Reads the portal's public dataset pages and stores them in \code{data_dir/catalogue.sqlite}. Harmonized Histories and
-Additional Datasets are listed only on the data access page, so this logs in (see \code{\link[=ggp_login]{ggp_login()}}) to add them;
-without a login they are skipped and reported in \code{failed}, and the public part is still indexed.
+Reads the API's file list (\verb{/api/v1/files}) and stores it in \code{data_dir/catalogue.sqlite}: every release of every
+dataset, with its checksum-pinned download link. The newest release of a dataset is the dataset itself
+(\code{ggs2-at-wave1}), older ones get their version (\code{ggs2-at-wave1-v1-0}). Without an API key the public catalogue
+is listed; with one, also what only your key may see. Files listed without a download link (awaiting verification)
+are left out, with a warning. A key the API does not accept is an error of class \code{ggp_api_key_error}.
 }

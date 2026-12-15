@@ -24,13 +24,14 @@ ggp_download(
 
 \item{async}{Run in a background R process (needs the mirai package) and return a mirai at once; \code{m[]} waits for
 the result. A step that fails returns an error value (\code{mirai::is_error_value()}), not a result. Several steps can run at the same time, for example
-downloads of one round while another is processed. Log in first: the background process uses the saved session.}
+downloads of one round while another is processed.}
 }
 \value{
 A \code{ggp_result} (done, skipped, failed).
 }
 \description{
-Downloads the files of the client's rows (\code{rows}, default \code{ggp_rows(p)}) and unpacks them under \code{root} (default
+Downloads the files of the client's rows (\code{rows}, default \code{ggp_rows(p)}) with your API key, checks each against its
+SHA-256, and unpacks them under \code{root} (default
 \code{data_dir/download/raw}). A file that was already unpacked for these options is skipped; asking for more later
 (another \code{ext}, or \code{metadata}) downloads it again and adds the missing files to the folder. Files that already
 exist are never overwritten, unless the client was made with \code{force = TRUE}.

@@ -6,7 +6,8 @@ ggpclient and the Python package [ggp-client](https://jossl95.github.io/ggp_clie
 contract: a file written by one is read by the other. The contract is on
 [the Python site](https://jossl95.github.io/ggp_client/contract.html); in short:
 
-- the same catalogue (`catalogue.sqlite`) and login (`.session.json`);
+- the same catalogue (`catalogue.sqlite`, built from `GET /api/v1/files` by the same rules) and the same API key
+  (`GGP_API_KEY`), never written anywhere;
 - the same folders and lower-case file names under `download/{raw, processed, consolidated}`;
 - the same `ggp_*` provenance columns and the same `meta.json` format, with lower-case variable names;
 - the same rules: country-specific variables left out (the file's own `country` variable first, then a table), labels
@@ -14,7 +15,7 @@ contract: a file written by one is read by the other. The contract is on
 
 ## How it is kept true
 
-- `tests/testthat/fixtures` is a copy of the Python package's `tests/fixtures`: portal pages, an FFS dataset, a label
+- `tests/testthat/fixtures` is a copy of the Python package's `tests/fixtures`: an API answer, an FFS dataset, a label
   case, and the results both must give. `test-contract.R` checks this package against them; the CI compares the copy
   with the Python repository, so the two cannot drift.
 - `test-equivalence.R` runs both packages on the same downloads (the Python one through reticulate) and compares the

@@ -1,9 +1,9 @@
 read_text <- function(path) rawToChar(readBin(path, "raw", file.size(path)))
 
 test_that("a client holds the catalogue and the rows its filters select", {
-  local_portal()
+  local_api()
   d <- withr::local_tempdir()
-  p <- ggp_client(d, token(), project = "ggs", round = 2, wave = "w1", country = c("at", "nl"))
+  p <- ggp_client(d, KEY, project = "ggs", round = 2, wave = "w1", country = c("at", "nl"))
   expect_equal(nrow(ggp_rows(p)), 0L)  # empty catalogue until the first sync
   s <- ggp_sync(p)
   expect_equal(ggp_rows(p)$slug, c("ggs2-at-wave1", "ggs2-nl-wave1"))  # refreshed by sync, filters applied
@@ -11,159 +11,172 @@ test_that("a client holds the catalogue and the rows its filters select", {
   expect_equal(formals(ggp_client)$data_dir, "data")
   expect_output(print(p), "2 files")
   expect_error(ggp_client(d, concurrency = 0), "concurrency")
-  expect_false(grepl("s3cr3t", paste(capture.output(str(p)), collapse = "\n")))  # printing never shows the link
+  expect_false(grepl(KEY, paste(capture.output(str(p), print(p)), collapse = "\n"), fixed = TRUE))  # never shows the key
 })
 
 test_that("sync indexes the catalogue, download unpacks it, and every step can be repeated", {
-  local_portal()
+  local_api()
   d <- withr::local_tempdir()
-  p <- ggp_client(d, token(), concurrency = 2)  # 6 downloads in 3 batches
-  s <- ggp_sync(p)
-  # v1.0 via "other versions" (v1.1 is the latest: one row), HH and NKPS via the access page
-  expect_equal(c(s$done, nrow(s$failed)), c(7L, 0L))
+  p <- ggp_client(d, KEY, concurrency = 2)  # 5 downloads in 3 batches
+  s <- suppressMessages(ggp_sync(p))
+  expect_equal(c(s$done, s$skipped), c(5L, 2L))  # FR awaits verification, ../evil is no folder name
+  expect_equal(s$left_out$name, c("ggs2-fr-wave1 1.0 (file 99)", "../evil 1.0 (file 98)"))
   con <- p$con
   all <- db_select(con, all_versions = TRUE)  # ids follow project, round, wave, country: FFS first, then GGS-II
   ids <- stats::setNames(all$id, all$slug)
   expect_equal(ids[!duplicated(names(ids))],
                c("ffs-us-thefamilyandfertilitysurvey" = 1L, "ggs2-at-wave1" = 2L, "ggs2-at-wave1-v1-0" = 3L,
-                 "upcoming-ggs2-fr-wave1" = 4L, "ggs2-nl-wave1" = 5L, "hh-harmonized-histories" = 6L, "other-nkps" = 7L))
+                 "ggs2-nl-wave1" = 4L, "teaching-xt-starter" = 5L))
   slugs <- \(...) db_select(con, ...)$slug
-  expect_equal(slugs(), c("ffs-us-thefamilyandfertilitysurvey", "ggs2-at-wave1", "upcoming-ggs2-fr-wave1",
-                          "ggs2-nl-wave1", "hh-harmonized-histories", "hh-harmonized-histories", "other-nkps"))
+  expect_equal(slugs(), c("ffs-us-thefamilyandfertilitysurvey", "ggs2-at-wave1", "ggs2-nl-wave1",
+                          "teaching-xt-starter", "teaching-xt-starter"))  # one row per file: two for teaching
   expect_equal(slugs(country = "nl"), slugs(country = "NL"))  # one value, any case
   expect_equal(slugs(country = c("nl", "at")), c("ggs2-at-wave1", "ggs2-nl-wave1"))
-  expect_equal(slugs(project = c("hh", "other")), c("hh-harmonized-histories", "hh-harmonized-histories", "other-nkps"))
-  expect_equal(slugs(project = "other", wave = "NKPS"), "other-nkps")
+  expect_equal(slugs(project = "teaching", wave = "starter"), rep("teaching-xt-starter", 2))
   expect_equal(slugs(round = "ii"), slugs(round = 2))
   expect_error(db_select(con, round = 1), "unknown round")  # no GGS-I in this catalogue
   expect_error(db_select(con, country = c("nl", "xx")), "unknown country")
 
-  ggp_login(p)
   dl <- file.path(d, "dl")
-  r <- ggp_download(p, rows = db_select(con, downloadable = TRUE), root = dl)
-  expect_equal(c(r$done, r$skipped), c(5L, 0L))
+  r <- suppressMessages(ggp_download(p, rows = db_select(con, downloadable = TRUE), root = dl))
+  expect_equal(c(r$done, r$skipped), c(4L, 0L))
   expect_equal(r$failed$name, "ggs2-nl-wave1")
-  expect_match(r$failed$error, "web page")
+  expect_match(r$failed$error, "HTTP 403: Sign the data agreement", fixed = TRUE)
 
   at_dir <- file.path(dl, "ggs-ii/w1/at")  # the country folder: files named after the dataset
   ffs_dir <- file.path(dl, "ffs/us")
   conv_dir <- file.path(d, "download/processed/ffs/us")
   expect_equal(tree(at_dir), c("ggs2_w1_at_v1.1.dta", "ggs2_w1_at_v1.1.sav"))
-  expect_equal(tree(ffs_dir), c("ffs_us_v1.0.dat", "ffs_us_v1.0.sps", "ffs_us_v1.0.tbl"))  # FFS: raw here
+  expect_equal(tree(ffs_dir), c("ffs_us.dat", "ffs_us.sps", "ffs_us.tbl"))  # FFS: raw here
   expect_equal(tree(conv_dir), "converted_data.dta")  # and converted (dta by default) in download/processed
-  sps <- read_text(file.path(ffs_dir, "ffs_us_v1.0.sps"))  # rewritten: names with _, FILE= the new .dat
-  expect_true(startsWith(sps, "DATA LIST FILE='ffs_us_v1.0.dat' records=2\r\n"))
+  sps <- read_text(file.path(ffs_dir, "ffs_us.sps"))  # rewritten: names with _, FILE= the new .dat
+  expect_true(startsWith(sps, "DATA LIST FILE='ffs_us.dat' records=2\r\n"))
   expect_true(grepl("V004_01  15-16", sps, fixed = TRUE) && grepl("\r\n V005_01\r\n", sps, fixed = TRUE))
   expect_true(grepl('"Caseweight in US$"', sps, fixed = TRUE) && !grepl("$01", sps, fixed = TRUE))
-  expect_equal(read_text(file.path(ffs_dir, "ffs_us_v1.0.tbl")), "TABLE 4 BY IND01_01\r\nincome US$ 100\r\n")  # names only
+  expect_equal(read_text(file.path(ffs_dir, "ffs_us.tbl")), "TABLE 4 BY IND01_01\r\nincome US$ 100\r\n")  # names only
   expect_equal(read_text(file.path(at_dir, "ggs2_w1_at_v1.1.dta")), "dta")
   got <- DBI::dbGetQuery(con, "SELECT local_path, fetched FROM file WHERE download_id = 95")
   expect_equal(unlist(got, use.names = FALSE), c("ggs-ii/w1/at/ggs2_w1_at_v1.1", "csv dta sav"))
   expect_length(list.files(d, pattern = "\\.part$", recursive = TRUE, all.files = TRUE), 0)
-  expect_equal(format(file.mode(file.path(d, ".session.json"))), "600")
-  expect_false(grepl("s3cr3t", read_text(file.path(d, ".session.json"))))
 
-  again <- function(force = FALSE, ...) {  # a new client: no access url, the saved session is enough
-    q <- ggp_client(d, force = force)
-    ggp_login(q)
-    r <- ggp_download(q, root = dl, ...)
+  withr::local_envvar(GGP_API_KEY = KEY)
+  again <- function(force = FALSE, ...) {  # a new client: the key comes from the environment
+    r <- suppressMessages(ggp_download(ggp_client(d, force = force), root = dl, ...))
     c(r$done, r$skipped)
   }
-  expect_equal(tree(file.path(dl, "hh/harmonized-histories")),
-               c("hh_harmonized-histories_1.dta", "hh_harmonized-histories_84.dta"))  # two files: the download id tells them apart
-  expect_equal(tree(file.path(dl, "other/nkps")), "other_nkps.dta")
-  expect_equal(again(), c(0, 5))  # same request: nothing to do
-  expect_equal(again(ext = "dta"), c(0, 5))  # a subset for the others; FFS already has its dta
-  expect_equal(again(ext = "csv"), c(0, 5))  # FFS converts to dta or sav only: csv means its default dta
-  expect_equal(again(ext = "sav"), c(1, 4))  # FFS converted to sav as well
+  expect_equal(tree(file.path(dl, "teaching/starter/xt")),
+               c("teaching_starter_xt_v1.0_117.dta", "teaching_starter_xt_v1.0_150.dta"))  # two files: the id tells them apart
+  expect_equal(again(), c(0, 4))  # same request: nothing to do
+  expect_equal(again(ext = "dta"), c(0, 4))  # a subset for the others; FFS already has its dta
+  expect_equal(again(ext = "csv"), c(0, 4))  # FFS converts to dta or sav only: csv means its default dta
+  expect_equal(again(ext = "sav"), c(1, 3))  # FFS converted to sav as well
   expect_equal(tree(conv_dir), c("converted_data.dta", "converted_data.sav"))
   writeBin(charToRaw("my edits"), file.path(at_dir, "ggs2_w1_at_v1.1.dta"))
-  expect_equal(again(metadata = TRUE), c(5, 0))
+  expect_equal(again(metadata = TRUE), c(4, 0))
   expect_equal(read_text(file.path(at_dir, "ggs2_w1_at_v1.1.dta")), "my edits")  # fetched again for the docs: file kept
   expect_equal(tree(at_dir), c("ggs2_w1_at_v1.1.dta", "ggs2_w1_at_v1.1.sav", "ggs2_w1_at_v1.1/docs/Codebook.pdf"))  # documents: a folder
-  expect_equal(tree(ffs_dir), c("docs/readme.txt", "ffs_us_v1.0.dat", "ffs_us_v1.0.sps", "ffs_us_v1.0.tbl"))
+  expect_equal(tree(ffs_dir), c("docs/readme.txt", "ffs_us.dat", "ffs_us.sps", "ffs_us.tbl"))
   expect_length(list.files(dirname(ffs_dir), pattern = "^\\.unpack-", all.files = TRUE), 0)  # the temporary folder is gone
-  expect_equal(again(metadata = TRUE), c(0, 5))
-  expect_equal(again(force = TRUE), c(5, 0))  # force: everything again, existing files overwritten
+  expect_equal(again(metadata = TRUE), c(0, 4))
+  expect_equal(again(force = TRUE), c(4, 0))  # force: everything again, existing files overwritten
   expect_equal(read_text(file.path(at_dir, "ggs2_w1_at_v1.1.dta")), "dta")
   unlink(ffs_dir, recursive = TRUE)  # raw files deleted by hand: downloaded again
-  expect_equal(again(), c(1, 4))
-  expect_equal(again(ext = "dta"), c(0, 5))  # no ext converts to dta too
-  expect_true("ffs_us_v1.0.dat" %in% tree(ffs_dir) && "converted_data.dta" %in% tree(conv_dir))
+  expect_equal(again(), c(1, 3))
+  expect_equal(again(ext = "dta"), c(0, 4))  # no ext converts to dta too
+  expect_true("ffs_us.dat" %in% tree(ffs_dir) && "converted_data.dta" %in% tree(conv_dir))
 
-  # every run is in the log next to the data, the access link never is
+  # every run is in the log next to the data, the key never is
   text <- read_text(file.path(d, "ggpclient.log"))
-  for (line in c("INFO sync: indexed 7 datasets, 0 failed", "INFO login: logged in with the access link",
-                 "INFO login: saved session reused", "INFO downloaded ggs2-at-wave1: ", "files kept in ggs-ii/w1/at/ggs2_w1_at_v1.1",
-                 "ERROR failed ggs2-nl-wave1: got a web page", "INFO skipped ffs-us-thefamilyandfertilitysurvey: already in ffs/us/ffs_us_v1.0")) {
+  for (line in c("INFO sync: indexed 5 datasets (6 files), 2 files left out",
+                 "WARNING sync: ggs2-fr-wave1 1.0 (file 99) left out: no checksum-pinned download link",
+                 "INFO downloaded ggs2-at-wave1: ", "files kept in ggs-ii/w1/at/ggs2_w1_at_v1.1",
+                 "ERROR failed ggs2-nl-wave1: HTTP 403", "INFO skipped ffs-us-thefamilyandfertilitysurvey: already in ffs/us/ffs_us")) {
     expect_true(grepl(line, text, fixed = TRUE), info = line)
   }
-  expect_false(grepl("s3cr3t", text, fixed = TRUE))
+  for (f in list.files(d, all.files = TRUE, no.. = TRUE, full.names = TRUE)) {  # the catalogue too
+    if (!dir.exists(f)) expect_length(grepRaw(KEY, readBin(f, "raw", file.size(f)), fixed = TRUE), 0)
+  }
 })
 
 test_that("an ext without matches fails and leaves no folder", {
-  local_portal()
+  local_api()
   d <- withr::local_tempdir()
-  p <- ggp_client(d, token(), country = "at")
-  ggp_sync(p)
-  r <- ggp_download(p, root = file.path(d, "dl"), ext = "csv")
+  p <- ggp_client(d, KEY, country = "at")
+  suppressMessages(ggp_sync(p))
+  r <- suppressMessages(ggp_download(p, root = file.path(d, "dl"), ext = "csv"))
   expect_equal(r$done, 0L)
   expect_match(r$failed$error, "looked for csv")
   expect_false(dir.exists(file.path(d, "dl/ggs-ii/w1/at/ggs2_w1_at_v1.1")))
   expect_true(is.na(DBI::dbGetQuery(p$con, "SELECT local_path FROM file WHERE download_id = 95")[[1]]))
 })
 
-test_that("login errors never leak the link", {
-  local_portal()
+test_that("without a key, sync works and downloads say what is missing", {
+  local_api()
   d <- withr::local_tempdir()
-  local_mocked_bindings(askpass = \(prompt) NULL, .package = "askpass")  # nobody to ask
-  expect_error(ggp_login(ggp_client(d)), "no valid session", class = "ggp_login_error")
-  e <- expect_error(ggp_login(ggp_client(d, paste0(ggp_base(), "/form/accounts/login/email/wrong-t0k3n/"))),
-                    class = "ggp_login_error")
-  expect_false(grepl("wrong-t0k3n", conditionMessage(e)))
-  e <- expect_error(ggp_login(ggp_client(d, "https://evil.example/t0k3n/")), "must start with", class = "ggp_login_error")
-  expect_false(grepl("t0k3n", conditionMessage(e)))  # never request some other site
+  p <- ggp_client(d, country = "at")
+  expect_equal(suppressMessages(ggp_sync(p))$done, 5L)
+  r <- suppressMessages(ggp_download(p, ext = "dta"))
+  expect_equal(r$done, 0L)
+  expect_match(r$failed$error, "A personal API key is required. (set GGP_API_KEY", fixed = TRUE)
+  expect_match(read_text(file.path(d, "ggpclient.log")), "no API key: public catalogue only")
 })
 
-test_that("the link is asked for only when needed", {
-  local_portal()
+test_that("a wrong key stops sync and is never shown", {
+  local_api()
   d <- withr::local_tempdir()
-  asked <- 0
-  local_mocked_bindings(askpass = \(prompt) { asked <<- asked + 1; paste0("  ", token(), "\n") }, .package = "askpass")
-  ggp_login(ggp_client(d))  # no argument, no environment variable, no session: asked once
-  expect_equal(asked, 1)
-  expect_true(file.size(file.path(d, ".session.json")) > 0)
-  ggp_login(ggp_client(d))  # the saved session works: not asked again
-  expect_equal(asked, 1)
+  e <- expect_error(ggp_sync(ggp_client(d, "wr0ng-k3y")), "Invalid or expired API key", class = "ggp_api_key_error")
+  expect_false(grepl("wr0ng", conditionMessage(e)))
+  log <- file.path(d, "ggpclient.log")
+  expect_false(file.exists(log) && grepl("wr0ng", read_text(log)))
 })
 
-test_that("an environment variable is not used: the link is asked for", {
-  local_portal()
+test_that("the key goes to the API only", {
+  local_api()
   d <- withr::local_tempdir()
-  local_mocked_bindings(askpass = \(prompt) NULL, .package = "askpass")
-  withr::local_envvar(GGP_ACCESS_URL = token())  # a link is valid for seven days: it is not kept in the environment
-  expect_error(ggp_login(ggp_client(d)), "no valid session", class = "ggp_login_error")
+  p <- ggp_client(d, KEY, country = "at")
+  suppressMessages(ggp_sync(p))
+  DBI::dbExecute(p$con, "UPDATE file SET url = 'https://evil.example/api/v1/files/95/download?sha256=' || sha256")
+  r <- suppressMessages(ggp_download(p, rows = ggp_rows(p)))  # read again: the catalogue changed
+  expect_equal(r$done, 0L)
+  expect_match(r$failed$error, "no checksum-pinned download link")
 })
 
-test_that("a broken session file means log in again", {
-  local_portal()
+test_that("a download is tried again until the checksum matches", {
   d <- withr::local_tempdir()
-  local_mocked_bindings(askpass = \(prompt) NULL, .package = "askpass")
-  writeLines("this is not a cookie jar", file.path(d, ".session.json"))  # a write that was cut off
-  Sys.chmod(file.path(d, ".session.json"), "644")
-  ggp_login(ggp_client(d, token()))
-  expect_equal(format(file.mode(file.path(d, ".session.json"))), "600")
-  ggp_login(ggp_client(d))  # and the new one is valid
+  run <- function(mode) {
+    local_api(mode = mode)
+    p <- ggp_client(file.path(d, mode), KEY, country = "at")
+    suppressMessages(ggp_sync(p))
+    r <- suppressMessages(ggp_download(p, ext = "dta"))
+    list(r = r)
+  }
+  x <- run("flaky")  # a rate limit, then cut short, then whole
+  expect_equal(c(x$r$done, nrow(x$r$failed)), c(1L, 0L))
+  x <- run("damaged")  # always damaged: fails after 3 attempts, says why
+  expect_equal(x$r$done, 0L)
+  expect_match(x$r$failed$error, "checksum mismatch, 3 attempts", fixed = TRUE)
+  expect_length(list.files(file.path(d, "damaged"), pattern = "\\.part$", recursive = TRUE, all.files = TRUE), 0)
+  x <- run("changed")  # a file that changed on the server since the sync: refused at once
+  expect_match(x$r$failed$error, "HTTP 409: The file has changed. (the file changed since the last sync: run sync)",
+               fixed = TRUE)
 })
 
-test_that("sync without a login still indexes the public pages", {
-  local_portal()
+test_that("rows from an older version are not downloadable until synced", {
+  local_api()
   d <- withr::local_tempdir()
-  local_mocked_bindings(askpass = \(prompt) NULL, .package = "askpass")
-  s <- ggp_sync(ggp_client(d))
-  expect_equal(s$done, 5L)
-  expect_equal(s$failed$name, "data access page")
-  expect_match(s$failed$error, "skipped")
+  old <- DBI::dbConnect(RSQLite::SQLite(), file.path(d, "catalogue.sqlite"))  # the file table as version 0.2 made it
+  for (s in SCHEMA) DBI::dbExecute(old, sub("sha256 TEXT,", "", s, fixed = TRUE))
+  DBI::dbDisconnect(old)
+  con <- db_connect(file.path(d, "catalogue.sqlite"))
+  db_upsert(con, "ggs2-at-wave1", list(version = "1.1", country_name = NA_character_, title = NA_character_,
+                                       collected_from = NA_character_, collected_to = NA_character_,
+                                       colectica_url = NA_character_,
+                                       files = list(list(download_id = 95L, label = "a", size_mb = 1, url = "/form/download/95/"))))
+  expect_equal(nrow(db_select(con, downloadable = TRUE)), 0L)  # an old portal link: run sync first
+  DBI::dbDisconnect(con)
+  p <- ggp_client(d, KEY, country = "at")
+  suppressMessages(ggp_sync(p))
+  expect_equal(ggp_rows(p)$download_id, 95L)  # the same file id, now with its pinned link
 })
 
 test_that("Content-Disposition file names", {
@@ -171,24 +184,6 @@ test_that("Content-Disposition file names", {
   expect_equal(disposition_filename("attachment; filename*=UTF-8''AT%20w1.zip"), "AT w1.zip")
   expect_equal(disposition_filename("attachment; filename=plain.zip; size=3"), "plain.zip")
   expect_null(disposition_filename(NA_character_))
-})
-
-test_that("the Python package's .session.json is a login for R, and the other way round", {
-  local_portal()
-  d <- withr::local_tempdir()
-  local_mocked_bindings(askpass = \(prompt) NULL, .package = "askpass")
-  host <- sub("^https?://", "", sub(":[0-9]+$", "", ggp_base()))
-  jsonlite::write_json(list(list(name = "sessionid", value = "s1", domain = host, path = "/")),
-                       file.path(d, ".session.json"), auto_unbox = TRUE)
-  p <- ggp_client(d)  # no link, no R session: the Python one is imported
-  expect_no_error(ggp_login(p))
-  expect_match(read_text(file.path(d, "ggpclient.log")), "saved session reused")
-
-  e <- withr::local_tempdir()  # a login with the link leaves a .session.json for Python
-  ggp_login(ggp_client(e, token()))
-  cookies <- jsonlite::read_json(file.path(e, ".session.json"))
-  expect_equal(c(cookies[[1]]$name, cookies[[1]]$value), c("sessionid", "s1"))
-  expect_equal(format(file.mode(file.path(e, ".session.json"))), "600")
 })
 
 test_that("every client logs to its own file", {
