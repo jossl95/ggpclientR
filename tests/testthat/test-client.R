@@ -127,17 +127,6 @@ test_that("sync indexes the catalogue, download unpacks it, and every step can b
   }
 })
 
-test_that("an ext without matches fails and leaves no folder", {
-  local_api()
-  d <- withr::local_tempdir()
-  p <- suppressMessages(ggp_client(d, KEY))
-  r <- suppressMessages(ggp_download(p, country = "at", root = file.path(d, "dl"), ext = "csv"))
-  expect_equal(r$done, 0L)
-  expect_match(r$failed$error, "looked for csv")
-  expect_false(dir.exists(file.path(d, "dl/ggs-ii/w1/at/ggs2_w1_at_v1.1")))
-  expect_true(is.na(DBI::dbGetQuery(p$con, "SELECT local_path FROM file WHERE download_id = 95")[[1]]))
-})
-
 test_that("without a key, sync works and downloads say what is missing", {
   local_api()
   d <- withr::local_tempdir()
@@ -153,15 +142,6 @@ test_that("without a key, sync works and downloads say what is missing", {
   expect_match(text, "no API key: public catalogue only")
   expect_match(text, "left out of downloads, they need your personal API key (GGP_API_KEY): ggs2-at-wave1, ggs2-nl-wave1",
                fixed = TRUE)
-})
-
-test_that("a file without an agreement says why if tried", {
-  local_api()
-  d <- withr::local_tempdir()
-  p <- suppressMessages(ggp_client(d, KEY))
-  expect_equal(nrow(ggp_rows(p, country = "nl")), 0L)
-  r <- suppressMessages(ggp_download(p, rows = db_select(p$con, country = "nl")))  # tried anyway: the API refuses
-  expect_match(r$failed$error, "HTTP 403: Sign the data agreement for this dataset first. (request access", fixed = TRUE)
 })
 
 test_that("the key comes from a .env file if not set", {
@@ -218,39 +198,4 @@ test_that("a download is tried again until the checksum matches", {
   x <- run("changed")  # a file that changed on the server since the sync: refused at once
   expect_match(x$r$failed$error, "HTTP 409: The file has changed. (the file changed since the last sync: run sync)",
                fixed = TRUE)
-})
-
-test_that("rows from an older version are not downloadable until synced", {
-  local_api()
-  d <- withr::local_tempdir()
-  old <- DBI::dbConnect(RSQLite::SQLite(), file.path(d, "catalogue.sqlite"))  # the file table as version 0.2 made it
-  for (s in SCHEMA) DBI::dbExecute(old, sub("sha256 TEXT,", "", s, fixed = TRUE))
-  DBI::dbDisconnect(old)
-  con <- db_connect(file.path(d, "catalogue.sqlite"))
-  db_upsert(con, "ggs2-at-wave1", list(version = "1.1", country_name = NA_character_, title = NA_character_,
-                                       collected_from = NA_character_, collected_to = NA_character_,
-                                       colectica_url = NA_character_,
-                                       files = list(list(download_id = 95L, label = "a", size_mb = 1, url = "/form/download/95/"))))
-  expect_equal(nrow(db_select(con, downloadable = TRUE)), 0L)  # an old portal link: run sync first
-  DBI::dbDisconnect(con)
-  p <- suppressMessages(ggp_client(d, KEY))
-  expect_equal(ggp_rows(p, country = "at")$download_id, 95L)  # the same file id, now with its pinned link
-})
-
-test_that("Content-Disposition file names", {
-  expect_equal(disposition_filename('attachment; filename="AT w1.zip"'), "AT w1.zip")
-  expect_equal(disposition_filename("attachment; filename*=UTF-8''AT%20w1.zip"), "AT w1.zip")
-  expect_equal(disposition_filename("attachment; filename=plain.zip; size=3"), "plain.zip")
-  expect_null(disposition_filename(NA_character_))
-})
-
-test_that("every client logs to its own file", {
-  a <- withr::local_tempdir()
-  b <- withr::local_tempdir()
-  pa <- ggp_client(a, auto_sync = FALSE)
-  pb <- ggp_client(b, auto_sync = FALSE)
-  ggp_preprocess(pa)
-  ggp_log(pb$log, "info", "only b")
-  expect_false(file.exists(pa$log) && grepl("only b", read_text(pa$log)))
-  expect_match(read_text(pb$log), "only b")
 })

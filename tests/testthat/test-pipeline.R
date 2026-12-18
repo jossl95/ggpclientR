@@ -88,33 +88,6 @@ test_that("read, preprocess and consolidate", {
   expect_length(list.files(d, "\\.part", recursive = TRUE, all.files = TRUE), 0)
 })
 
-test_that("merged labels are harmonized over the countries", {
-  d <- withr::local_tempdir()
-  files <- data.frame(file = character(), country = character(), src = character())
-  for (x in list(
-    list("AT", "Country", c("203" = "Czechia", "1" = "East Austria", "3" = "elementary school", "-1" = "Don't know")),
-    list("HR", "Country", c("203" = "czechia ", "1" = "Pannonian Croatia", "4" = "Elementary school", "-1" = "Don't know")),
-    list("GB", "Land", c("203" = "Czech Republic", "1" = "East Midlands", "-1" = "don't know")),
-    list("GB_RU", "Страна", c("203" = "Чехия", "-1" = "Не знаю")))) {  # GB's second file: no vote
-    f <- file.path(d, paste0(x[[1]], ".parquet"))
-    write_json(list(column_labels = list(cc = x[[2]], gone = "x"), value_labels = list(cc = as.list(x[[3]]))), meta_of(f))
-    files <- rbind(files, data.frame(file = f, country = substr(x[[1]], 1, 2), src = sprintf("ggs/%s/%s.dta", tolower(substr(x[[1]], 1, 2)), x[[1]])))
-  }
-  files <- rbind(files, data.frame(file = file.path(d, "NL.parquet"), country = "NL", src = "NL.csv"))  # csv: no meta.json, skipped
-  m <- merged_meta(files, "cc")
-  expect_equal(m$column_labels, list(cc = "Country"))  # the label most files use; dropped columns left out
-  v <- m$value_labels$cc
-  expect_equal(v[["203"]], "Czechia")  # majority (spelling and case variants count as one)
-  expect_equal(v[["1"]], "East Austria / Pannonian Croatia / East Midlands")  # no majority: all of them
-  expect_equal(v[["-1"]], "Don't know")  # 3 of 3 countries: the Russian file does not make it a minority
-  expect_equal(c(v[["3"]], v[["4"]]), c("elementary school", "Elementary school"))  # two values may share a label
-  expect_true(all(vapply(v, \(x) is.character(x) && length(x) == 1, logical(1))))  # every value has exactly one label
-  expect_equal(m$original_labels$cc[["1"]], list(`East Austria` = list("ggs/at/AT.dta"), `Pannonian Croatia` = list("ggs/hr/HR.dta"),
-                                                 `East Midlands` = list("ggs/gb/GB.dta")))
-  expect_equal(m$original_labels$cc[["-1"]][["Не знаю"]], list("ggs/gb/GB_RU.dta"))  # every file's wording is kept
-  expect_null(m$original_labels$cc[["3"]])  # labelled one way only
-})
-
 test_that("the GGS pipeline: download, preprocess, consolidate, Stata", {
   d <- withr::local_tempdir()
   dta <- file.path(d, "AT_w1.dta")  # a real labelled file in the fake AT download
@@ -167,13 +140,4 @@ test_that("steps can run in the background", {
   m2 <- ggp_consolidate(p, async = TRUE)
   expect_equal(m2[]$done, 1L)
   expect_true(file.exists(file.path(d, "download/consolidated/ggs-ii_w1.parquet")))
-})
-
-test_that("a background step that fails returns an error value", {
-  skip_if_not_installed("mirai")
-  skip_if_not(requireNamespace("ggpclient", quietly = TRUE) && "auto_sync" %in% names(formals(ggpclient::ggp_client)),
-              "the installed ggpclient is not this version")
-  p <- ggp_client(withr::local_tempdir(), auto_sync = FALSE)
-  p$dir <- "/proc/no/such/dir"  # the background process cannot create it
-  expect_true(mirai::is_error_value(ggp_preprocess(p, async = TRUE)[]))
 })

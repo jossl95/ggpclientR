@@ -38,7 +38,8 @@ read_stat <- function(path, n_max = Inf, user_na = FALSE) {
 # a plain vector: the codes, without haven's label, format and missing-value attributes
 plain <- function(x) {
   if (inherits(x, "haven_labelled")) x <- haven::zap_labels(x)
-  for (a in c("label", "labels", "format.stata", "format.spss", "display_width", "na_values", "na_range", "width")) {
+  for (a in c("label", "labels", "format.stata", "format.spss", "display_width", "na_values", "na_range", "width",
+              "haven_meta")) { # haven_meta: added by haven 2.6
     attr(x, a) <- NULL
   }
   x
