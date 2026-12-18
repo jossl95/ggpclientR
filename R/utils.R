@@ -78,8 +78,9 @@ parallel_each <- function(x, f, cores, done) {
     mirai::daemons(n, .compute = WORKERS)
     .workers$n <- n
   }
-  res <- mirai::mirai_map(x, \(item) tryCatch(list(value = fun(item)), error = \(e) list(error = conditionMessage(e))),
-                          fun = f, .compute = WORKERS)
+  # unclass: mirai_map has its own `[` (collect with options), so res[remaining] would not subset
+  res <- unclass(mirai::mirai_map(x, \(item) tryCatch(list(value = fun(item)), error = \(e) list(error = conditionMessage(e))),
+                                  fun = f, .compute = WORKERS))
   remaining <- seq_along(res)
   while (length(remaining)) {
     k <- mirai::race_mirai(res[remaining], .compute = WORKERS)
