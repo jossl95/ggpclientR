@@ -13,9 +13,10 @@
 # Work already done is kept.
 # Progress is logged in <data_dir>/ggpclient.log. Exits with 1 if any step failed for any file.
 library(ggpclient)
+library(dplyr)
 
 data_dir <- commandArgs(trailingOnly = TRUE)[1]
-p <- ggp_client(if (is.na(data_dir)) "data" else data_dir) # syncs the catalogue
+p <- ggp_client(if (is.na(data_dir)) "data" else data_dir, concurrency = 2) # syncs the catalogue
 
 steps <- list(
   download = p |> ggp_download(project = "ggs", ext = "dta"), # project GGS is rounds 1 and 2
@@ -26,3 +27,16 @@ steps <- list(
 for (step in steps) print(step)
 
 quit(status = as.integer(any(vapply(steps, \(s) nrow(s$failed) > 0, logical(1)))))
+
+
+dir = file.path('data', 'download', 'consolidated')
+file = file.path(dir, 'ggs-i_w1.parquet')
+
+meta = ggp_meta(file)
+cols = names(meta$column_labels)[1:25]
+
+df = ggp_read(file) |>
+  select(where(~ !all(is.na(.x)))) |>
+  select(cols) |>
+  sample_n(400) |> head(10)
+
