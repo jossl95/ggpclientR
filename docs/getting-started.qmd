@@ -44,7 +44,9 @@ ggp_rows(p, project = "ggs")            # one row per file
 Making the client calls `ggp_sync()`, which reads the API's file list (`/api/v1/files`) in one request: every release of every dataset, with its
 checksum-pinned download link. The newest release of a dataset is the dataset itself (`ggs2-at-wave1`), older ones get
 their version (`ggs2-at-wave1-v1-0`). Files the API lists without a download link (awaiting verification) are left out,
-with a warning. If the API cannot be reached, the catalogue on disk is used, with a warning;
+with a warning. A successful sync makes the catalogue a current mirror: entries no longer returned by the API are
+removed, but downloaded files stay on disk. A failed, empty, or unusable response leaves the existing catalogue
+unchanged. If the API cannot be reached, the catalogue on disk is used, with a warning;
 `ggp_client(auto_sync = FALSE)` does not try, for work on files you already have. Run `p |> ggp_sync()` to refresh it
 later. Each row of `ggp_rows(p)` has the file's `url` and `sha256`: save them with your analysis to pin exactly the file
 you used.

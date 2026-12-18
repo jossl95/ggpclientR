@@ -55,8 +55,9 @@ exist are never overwritten, unless the client was made with \code{force = TRUE}
 }
 \details{
 FFS: the \code{.dat}, \code{.sps} and \code{.tbl} files are kept under \code{root} as \verb{ffs/<cc>/<stem>.dat} etc., and the data is
-converted, with variable and value labels, to \verb{data_dir/download/processed/ffs/<cc>/converted_data.<ext>}: dta
-and/or sav as \code{ext} names them, else dta.
+converted, with variable and value labels, to
+\verb{data_dir/download/processed/ffs/<cc>/converted_data_<dataset-stem>.<ext>}: dta and/or sav as \code{ext} names them,
+else dta.
 
 The filters become the client's choice, which the steps after it work on. Without filters the last choice is
 downloaded; without a last choice that is an error: choose, or pass \code{all = TRUE}. Files your key may not download

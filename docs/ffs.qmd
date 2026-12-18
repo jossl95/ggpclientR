@@ -17,7 +17,7 @@ Estonia ships ready-made `.SAV` files instead of a `.SPS`; Greece has no `.TBL` 
 
 ```r
 p <- ggp_client()
-p |> ggp_download(project = "ffs", country = "at")  # raw files, plus converted_data.dta
+p |> ggp_download(project = "ffs", country = "at")  # raw files, plus converted_data_ffs_at.dta
 p |> ggp_download(ext = "sav")            # converted to sav instead
 p |> ggp_preprocess()                     # parquet + meta.json from the converted file
 ```
@@ -26,13 +26,15 @@ p |> ggp_preprocess()                     # parquet + meta.json from the convert
 data/download/raw/ffs/at/ffs_at.dat                    the raw files, renamed after the dataset
 data/download/raw/ffs/at/ffs_at.sps
 data/download/raw/ffs/at/ffs_at.tbl
-data/download/processed/ffs/at/converted_data.dta      converted, with variable and value labels
-data/download/processed/ffs/at/converted_data.parquet  after preprocess
-data/download/processed/ffs/at/converted_data.meta.json
+data/download/processed/ffs/at/converted_data_ffs_at.dta      converted, with variable and value labels
+data/download/processed/ffs/at/converted_data_ffs_at.parquet  after preprocess
+data/download/processed/ffs/at/converted_data_ffs_at.meta.json
 ```
 
 FFS converts to `.dta` (default) or `.sav`, the formats that hold labels. Estonia has two samples and a total, so its
-names get the sample added (`ffs_ee_est_f.dat`, `converted_data_est_f.dta`). One dataset by hand, outside the catalogue:
+names get the sample added (`ffs_ee_est_f.dat`, `converted_data_ffs_ee_est_f.dta`). The dataset stem is part of every
+converted filename, so two releases of one country cannot overwrite or reuse each other. Existing single-version
+`converted_data.dta` files remain readable as a legacy fallback. One dataset by hand, outside the catalogue:
 `ggp_convert_ffs("AUSTRIA.SPS", ext = c("dta", "sav"))`.
 
 What the conversion does:
@@ -47,7 +49,7 @@ What the conversion does:
 ## In R
 
 ```r
-ffs <- ggp_read("data/download/processed/ffs/at/converted_data.dta")
+ffs <- ggp_read("data/download/processed/ffs/at/converted_data_ffs_at.dta")
 table(haven::as_factor(ffs$RESID))      # value labels as factor levels
 attr(ffs$V917, "label")                  # "Religion respondent"
 ggp_read("data/download/raw/ffs/at/ffs_at.sps")   # or straight from the raw files

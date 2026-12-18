@@ -20,5 +20,7 @@ Reads the API's file list (\verb{/api/v1/files}) and stores it in \code{data_dir
 dataset, with its checksum-pinned download link. The newest release of a dataset is the dataset itself
 (\code{ggs2-at-wave1}), older ones get their version (\code{ggs2-at-wave1-v1-0}). Without an API key the public catalogue
 is listed; with one, also what only your key may see. Files listed without a download link (awaiting verification)
-are left out, with a warning. A key the API does not accept is an error of class \code{ggp_api_key_error}.
+are left out, with a warning. A successful sync makes the catalogue a current mirror of the usable API response:
+missing entries are removed from SQLite, but downloaded files stay on disk. A failed, empty, or unusable response
+leaves the existing catalogue unchanged. A key the API does not accept is an error of class \code{ggp_api_key_error}.
 }

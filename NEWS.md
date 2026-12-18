@@ -1,3 +1,23 @@
+# ggpclient 0.5.0
+
+* A successful `ggp_sync()` is now a transactional current mirror of the usable API response. Datasets and file rows
+  no longer returned by the API are removed from SQLite, while downloaded files stay on disk. Failed, empty, or
+  unusable responses leave the existing catalogue unchanged.
+* HTTP requests now derive their `User-Agent` from the package version instead of a hardcoded value.
+* Licensed SAV, DTA, CSV, Parquet, DAT, SPS, and TBL files are ignored case-insensitively wherever a custom `data_dir`
+  places them inside the repository. The small FFS test fixtures remain tracked.
+* The package maintainer address now matches the repository configuration.
+* The README checksum sentence and `labels` typo were corrected, and the catalogue-mirror behavior is documented in
+  the README, getting-started guide, and function reference.
+* Regression tests cover catalogue pruning, the empty-input safeguard, transactional synchronization, downloaded-file
+  preservation, rejected API responses, and the version-derived `User-Agent`.
+* Download results are recorded as each worker finishes instead of waiting for the slowest file in a batch.
+* Archive extraction now enforces per-member and shared nested-expansion limits. Datafiles with identical names in
+  different archive folders receive deterministic parent-path suffixes; unresolved destination collisions fail before
+  files are moved.
+* FFS conversions include the dataset stem in their filenames, keeping releases separate, with a fallback for legacy
+  `converted_data.<ext>` files. File discovery no longer treats a versioned dataset as part of an unversioned one.
+
 # ggpclient 0.4.0
 
 * `ggp_client()` syncs the catalogue when it is made (`auto_sync = FALSE`: not). If the API cannot be reached, the

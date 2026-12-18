@@ -1,4 +1,5 @@
 # Access to the GGP data API: sync the catalogue, download, verify and unpack files.
+USER_AGENT <- paste0("ggpclient/", utils::packageVersion("ggpclient"))
 
 # run a step of the client in a background R process (mirai): the console stays free, several steps can run at once
 utils::globalVariables(c("run", "a")) # the names inside the mirai expression
@@ -191,7 +192,7 @@ ggp_rows <- function(p, project = NULL, round = NULL, wave = NULL, country = NUL
 
 api_request <- function(p, path) {
   req <- httr2::request(paste0(ggp_base(), path)) |>
-    httr2::req_user_agent("ggpclient/0.4") |>
+    httr2::req_user_agent(USER_AGENT) |>
     httr2::req_timeout(60) |>
     httr2::req_error(is_error = \(resp) FALSE) # statuses are handled here
   if (!is.na(p$api_key())) req <- httr2::req_auth_bearer_token(req, p$api_key())
@@ -233,7 +234,9 @@ fetch_body <- function(p, path) {
 #' dataset, with its checksum-pinned download link. The newest release of a dataset is the dataset itself
 #' (`ggs2-at-wave1`), older ones get their version (`ggs2-at-wave1-v1-0`). Without an API key the public catalogue
 #' is listed; with one, also what only your key may see. Files listed without a download link (awaiting verification)
-#' are left out, with a warning. A key the API does not accept is an error of class `ggp_api_key_error`.
+#' are left out, with a warning. A successful sync makes the catalogue a current mirror of the usable API response:
+#' missing entries are removed from SQLite, but downloaded files stay on disk. A failed, empty, or unusable response
+#' leaves the existing catalogue unchanged. A key the API does not accept is an error of class `ggp_api_key_error`.
 #'
 #' @param p A [ggp_client()].
 #' @param dump A folder to save the API's answer in (`files.json`, for tests and bug reports).
@@ -247,9 +250,16 @@ ggp_sync <- function(p, dump = NULL) {
     writeLines(body, file.path(dump, "files.json"), useBytes = TRUE)
   }
   x <- parse_files(jsonlite::parse_json(body))
+  if (!length(x$found)) {
+    cli::cli_abort("the API returned no usable datasets; catalogue not changed", class = "ggp_error")
+  }
   for (name in names(x$skipped)) ggp_log(p$log, "warning", "sync: %s left out: %s", name, x$skipped[[name]])
   found <- x$found
-  DBI::dbWithTransaction(p$con, for (slug in sort_slugs(names(found), found)) db_upsert(p$con, slug, found[[slug]]))
+  slugs <- sort_slugs(names(found), found)
+  DBI::dbWithTransaction(p$con, {
+    for (slug in slugs) db_upsert(p$con, slug, found[[slug]])
+    db_prune(p$con, slugs)
+  })
   refresh(p)
   ggp_log(p$log, "info", "sync: indexed %d datasets (%d files), %d files left out%s", length(found),
           sum(vapply(found, \(d) length(d$files), integer(1))), length(x$skipped),
@@ -285,7 +295,7 @@ download_one <- function(j) {
   problem <- NULL
   for (attempt in 1:3) {
     req <- httr2::request(j$url) |>
-      httr2::req_user_agent("ggpclient/0.4") |>
+      httr2::req_user_agent(USER_AGENT) |>
       httr2::req_retry(max_tries = 5, retry_on_failure = TRUE, backoff = \(i) j$wait * 2^(i - 1),
                        is_transient = \(r) httr2::resp_status(r) == 429 || httr2::resp_status(r) >= 500) |>
       httr2::req_error(is_error = \(r) FALSE)
@@ -353,8 +363,9 @@ pinned_link <- function(url) {
 #' exist are never overwritten, unless the client was made with `force = TRUE`.
 #'
 #' FFS: the `.dat`, `.sps` and `.tbl` files are kept under `root` as `ffs/<cc>/<stem>.dat` etc., and the data is
-#' converted, with variable and value labels, to `data_dir/download/processed/ffs/<cc>/converted_data.<ext>`: dta
-#' and/or sav as `ext` names them, else dta.
+#' converted, with variable and value labels, to
+#' `data_dir/download/processed/ffs/<cc>/converted_data_<dataset-stem>.<ext>`: dta and/or sav as `ext` names them,
+#' else dta.
 #'
 #' The filters become the client's choice, which the steps after it work on. Without filters the last choice is
 #' downloaded; without a last choice that is an error: choose, or pass `all = TRUE`. Files your key may not download
@@ -422,27 +433,23 @@ ggp_download <- function(p, project = NULL, round = NULL, wave = NULL, country =
          convert = convert, force = p$force, converted_dir = file.path(p$processed, r$rel_dir), log = p$log)
   })
 
-  # each worker downloads its file and unpacks it at once, `concurrency` at a time: no pile of archives on disk
-  # recorded in the catalogue per batch, so an interrupted run keeps what finished
-  # shortcut: a batch waits for its slowest file; record results as they finish if that ever costs much time
+  # each worker downloads its file and unpacks it at once, `concurrency` at a time: no pile of archives on disk.
+  # Record each result as soon as it finishes, so an interrupted run keeps every completed download.
   done <- 0L
-  for (batch in split(seq_along(jobs), (seq_along(jobs) - 1L) %/% p$concurrency)) {
-    res <- parallel_map(jobs[batch], download_one, p$concurrency)
-    for (k in seq_along(batch)) {
-      j <- jobs[[batch[k]]]
-      out <- res[[k]]$value
-      msg <- res[[k]]$error %||% out$error
-      if (!is.null(msg)) {
-        failed <- rbind(failed, failures(j$t$r$slug, msg))
-        ggp_log(p$log, "error", "failed %s: %s", j$t$r$slug, msg)
-      } else {
-        keep <- c(j$t$k, if (identical(j$rel, j$t$r$local_path)) j$t$prev)
-        db_mark_downloaded(p$con, j$t$r$download_id, j$rel, keep)
-        done <- done + 1L
-        ggp_log(p$log, "info", "downloaded %s: %.1f MB, %d files kept in %s", j$t$r$slug, out$size / 1e6, out$n, j$rel)
-      }
+  parallel_each(jobs, download_one, p$concurrency, function(i, result) {
+    j <- jobs[[i]]
+    out <- result$value
+    msg <- result$error %||% out$error
+    if (!is.null(msg)) {
+      failed <<- rbind(failed, failures(j$t$r$slug, msg))
+      ggp_log(p$log, "error", "failed %s: %s", j$t$r$slug, msg)
+    } else {
+      keep <- c(j$t$k, if (identical(j$rel, j$t$r$local_path)) j$t$prev)
+      db_mark_downloaded(p$con, j$t$r$download_id, j$rel, keep)
+      done <<- done + 1L
+      ggp_log(p$log, "info", "downloaded %s: %.1f MB, %d files kept in %s", j$t$r$slug, out$size / 1e6, out$n, j$rel)
     }
-  }
+  })
   ggp_log(p$log, "info", "download: %d done, %d skipped, %d failed", done, skipped, nrow(failed))
   refresh(p) # local_path and fetched changed
   new_result("download", done, skipped, failed)

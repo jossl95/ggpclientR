@@ -6,8 +6,8 @@
 #   download/raw/ggs-ii/w1/at/ggs2_w1_at_v1.1.dta ->
 #   download/processed/ggs-ii/w1/at/ggs2_w1_at_v1.1.parquet and ggs2_w1_at_v1.1.meta.json
 # A file that comes in several types (dta, sav and csv of one dataset) is read once, in the order of FORMATS.
-# FFS is read from its converted_data.dta/.sav, which the download puts in download/processed/ffs/<cc>/ already; a
-# country without one is read from the raw .sps/.dat.
+# FFS is read from its converted_data_<dataset-stem>.dta/.sav, which the download puts in
+# download/processed/ffs/<cc>/ already; a country without one is read from the raw .sps/.dat.
 # Added columns: ggp_project, ggp_round, ggp_series, ggp_wave, ggp_country, ggp_version, ggp_file.
 # An existing parquet (and meta.json) is kept unless force.
 
@@ -16,19 +16,19 @@
 #' Raw files are named after the dataset: AUSTRIA.DAT becomes <stem>.dat, and .sps and .tbl likewise; when the archive
 #' holds several of one type (Estonia) the original name is added: <stem>_est_f.dat. The .sps is rewritten: $ in
 #' names becomes _, FILE= names the renamed .dat; in the .tbl a $ inside a name (IND01$01) becomes _ too.
-#' Documents (metadata) keep their names. With convert_to the data is also saved as converted_data.<ext>, in
-#' convert_dir (default: dest). Existing files are kept unless force. Returns the number of matching files.
+#' Documents (metadata) keep their names. With convert_to the data is also saved as
+#' converted_data_<dataset-stem>.<ext>, in convert_dir (default: dest). Existing files are kept unless force. Returns
+#' the number of matching files.
 #' @noRd
 unpack_ffs <- function(archive, filename, dest, stem, ext, metadata, convert_to = character(), force = FALSE,
                        convert_dir = dest, log = NULL) {
-  # shortcut: two versions of one country would share converted_data.*; the portal has one per country
   dir.create(dest, recursive = TRUE, showWarnings = FALSE)
   tmp <- tempfile(".unpack-", tmpdir = dirname(dest))
   on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
   n <- unpack_file(archive, filename, tmp, union(ext, RAW), metadata, force = TRUE)
   if (n && length(convert_to)) {
     dir.create(convert_dir, recursive = TRUE, showWarnings = FALSE)
-    n <- n + convert_ffs(tmp, convert_to, CONVERTED, force, out_dir = convert_dir, log = log)
+    n <- n + convert_ffs(tmp, convert_to, paste0(CONVERTED, "_", stem), force, out_dir = convert_dir, log = log)
   }
   files <- sort(list.files(tmp, recursive = TRUE, full.names = TRUE, all.files = TRUE, no.. = TRUE))
   suffix <- file_type(files)
@@ -60,6 +60,16 @@ datafiles <- function(folder, types = FORMATS) {
   sort(unname(best), method = "radix")
 }
 
+#' Files whose stem is exactly `base` or a generated multi-file suffix, but never another dataset's version
+#' @noRd
+owned_files <- function(files, base) {
+  stem <- tolower(tools::file_path_sans_ext(basename(files)))
+  base <- tolower(base)
+  extra <- substring(stem, nchar(base) + 1L)
+  files[stem == base | (startsWith(stem, paste0(base, "_")) &
+    !grepl("^_v[0-9]+(?:[.][0-9]+)*(?:_|$)", extra, perl = TRUE))]
+}
+
 #' The datafiles of a download: lp is <country folder>/<file stem>, its files <stem>.dta, <stem>_x.dta, ...
 #'
 #' A folder of its own (downloads of older versions) holds all its files.
@@ -69,10 +79,8 @@ own_files <- function(root, lp) {
   if (dir.exists(p)) {
     return(datafiles(p))
   }
-  # shortcut: a stem without version (ggs2_w1_at) also takes ggs2_w1_at_v1.0.*; the portal gives every dataset one
   files <- datafiles(dirname(p))
-  s <- tolower(tools::file_path_sans_ext(basename(files)))
-  files[s == basename(p) | startsWith(s, paste0(basename(p), "_"))]
+  owned_files(files, basename(p))
 }
 
 #' The data files of row r, as data.frame(path, rel): none if it is not downloaded
@@ -87,8 +95,12 @@ sources <- function(r, root, out) {
     return(empty)
   }
   folder <- if (dir.exists(file.path(root, lp))) file.path(out, lp) else dirname(file.path(out, lp))
-  conv <- datafiles(folder, LABELLED)
-  conv <- conv[startsWith(tolower(basename(conv)), CONVERTED)]
+  candidates <- datafiles(folder, LABELLED)
+  conv <- owned_files(candidates, paste0(CONVERTED, "_", basename(lp)))
+  if (!length(conv)) {
+    stem <- tolower(tools::file_path_sans_ext(basename(candidates)))
+    conv <- candidates[stem == CONVERTED] # legacy single-version conversion
+  }
   paths <- if (length(conv)) conv else own_files(root, lp)
   base <- if (length(conv)) out else root
   data.frame(path = paths, rel = substring(paths, nchar(base) + 2L))

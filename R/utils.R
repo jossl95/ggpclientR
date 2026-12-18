@@ -66,6 +66,32 @@ parallel_map <- function(x, f, cores) {
   lapply(res, \(r) if (mirai::is_error_value(r)) list(error = paste("the worker process stopped:", as.character(r))) else r)
 }
 
+#' Call `done(index, result)` as each mirai resolves, without waiting for slower jobs submitted before it
+#' @noRd
+parallel_each <- function(x, f, cores, done) {
+  if (!length(x)) {
+    return(invisible())
+  }
+  n <- max(1L, min(as.integer(cores), length(x)))
+  if (!identical(.workers$n, n) || mirai::status(.compute = WORKERS)$connections != n) {
+    mirai::daemons(0, .compute = WORKERS)
+    mirai::daemons(n, .compute = WORKERS)
+    .workers$n <- n
+  }
+  res <- mirai::mirai_map(x, \(item) tryCatch(list(value = fun(item)), error = \(e) list(error = conditionMessage(e))),
+                          fun = f, .compute = WORKERS)
+  remaining <- seq_along(res)
+  while (length(remaining)) {
+    k <- mirai::race_mirai(res[remaining], .compute = WORKERS)
+    i <- remaining[k]
+    out <- res[[i]]$data
+    if (mirai::is_error_value(out)) out <- list(error = paste("the worker process stopped:", as.character(out)))
+    done(i, out)
+    remaining <- remaining[-k]
+  }
+  invisible()
+}
+
 # the result of a step: how many were done, skipped, and which failed (name, error)
 new_result <- function(step, done = 0L, skipped = 0L, failed = data.frame(name = character(), error = character()), ...) {
   structure(list(step = step, done = as.integer(done), skipped = as.integer(skipped), failed = failed, ...),

@@ -58,6 +58,18 @@ src/*.dll
 # ggpclient: the downloaded data
 /data/
 
+# never commit licensed data files, wherever a custom data_dir puts them
+*.[sS][aA][vV]
+*.[dD][tT][aA]
+*.[cC][sS][vV]
+*.[pP][aA][rR][qQ][uU][eE][tT]
+*.[dD][aA][tT]
+*.[sS][pP][sS]
+*.[tT][bB][lL]
+
+# the FFS test fixtures are small .dat and .sps files
+!tests/testthat/fixtures/ffs/USA2.*
+
 # secrets: the saved login session (any data folder) and R environment files that may hold GGP_ACCESS_URL
 data/.session.json
 .session.json

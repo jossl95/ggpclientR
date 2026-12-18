@@ -1,5 +1,77 @@
 read_text <- function(path) rawToChar(readBin(path, "raw", file.size(path)))
 
+test_that("the User-Agent follows the package version", {
+  expect_identical(USER_AGENT, paste0("ggpclient/", utils::packageVersion("ggpclient")))
+  p <- ggp_client(withr::local_tempdir(), auto_sync = FALSE)
+  expect_identical(api_request(p, FILES_PATH)$options$useragent, USER_AGENT)
+})
+
+test_that("db_prune removes only stale catalogue rows and rejects empty input", {
+  con <- db_connect(file.path(withr::local_tempdir(), "catalogue.sqlite"))
+  withr::defer(DBI::dbDisconnect(con))
+  found <- parse_files(api_files())$found
+  for (slug in names(found)) db_upsert(con, slug, found[[slug]])
+  db_mark_downloaded(con, 95L, "ggs-ii/w1/at/ggs2_w1_at_v1.1", c("dta", "sav"))
+
+  db_prune(con, "ggs2-at-wave1")
+  datasets <- DBI::dbGetQuery(con, "SELECT slug FROM dataset")$slug
+  files <- DBI::dbGetQuery(con, "SELECT download_id, local_path FROM file")
+  expect_equal(datasets, "ggs2-at-wave1")
+  expect_equal(files$download_id, 95L)
+  expect_equal(files$local_path, "ggs-ii/w1/at/ggs2_w1_at_v1.1")
+
+  expect_error(db_prune(con, character()), "refusing to empty", class = "ggp_error")
+  expect_error(db_prune(con, c("", NA_character_)), "refusing to empty", class = "ggp_error")
+  expect_equal(DBI::dbGetQuery(con, "SELECT slug FROM dataset")$slug, datasets)
+  expect_equal(DBI::dbGetQuery(con, "SELECT download_id FROM file")$download_id, files$download_id)
+})
+
+test_that("successful sync mirrors the API and rejected responses preserve the catalogue", {
+  d <- withr::local_tempdir()
+  p <- ggp_client(d, KEY, auto_sync = FALSE)
+  response_body <- function(entries) as.character(jsonlite::toJSON(entries, auto_unbox = TRUE, null = "null"))
+  sync_entries <- function(entries) {
+    testthat::with_mocked_bindings(
+      suppressMessages(ggp_sync(p)),
+      fetch_body = function(...) response_body(entries),
+      .package = "ggpclient"
+    )
+  }
+
+  sync_entries(api_files())
+  expect_equal(DBI::dbGetQuery(p$con, "SELECT COUNT(*) AS n FROM dataset")$n, 5L)
+  downloaded <- file.path(d, "download", "raw", "ggs-ii", "w1", "nl", "kept.dta")
+  dir.create(dirname(downloaded), recursive = TRUE)
+  writeLines("licensed data", downloaded)
+  db_mark_downloaded(p$con, 96L, "ggs-ii/w1/nl/kept", "dta")
+
+  current <- Filter(\(x) identical(x$dataset_id, "ggs2-at-wave1") && identical(x$version, "1.1"), api_files())
+  sync_entries(current)
+  expect_equal(DBI::dbGetQuery(p$con, "SELECT slug FROM dataset")$slug, "ggs2-at-wave1")
+  expect_equal(DBI::dbGetQuery(p$con, "SELECT download_id FROM file")$download_id, 95L)
+  expect_true(file.exists(downloaded))
+
+  changed <- current
+  changed[[1]]$can_download <- FALSE
+  expect_error(
+    testthat::with_mocked_bindings(
+      suppressMessages(ggp_sync(p)),
+      fetch_body = function(...) response_body(changed),
+      db_prune = function(...) cli::cli_abort("forced prune failure", class = "ggp_error"),
+      .package = "ggpclient"
+    ),
+    "forced prune failure",
+    class = "ggp_error"
+  )
+  expect_equal(DBI::dbGetQuery(p$con, "SELECT can_download FROM file")$can_download, 1L)
+
+  unusable <- utils::modifyList(api_files()[[1]], list(dataset_id = "../unsafe"))
+  expect_error(sync_entries(list(unusable)), "no usable datasets", class = "ggp_error")
+  expect_equal(DBI::dbGetQuery(p$con, "SELECT slug FROM dataset")$slug, "ggs2-at-wave1")
+  expect_error(sync_entries(list()), "no usable datasets", class = "ggp_error")
+  expect_equal(DBI::dbGetQuery(p$con, "SELECT download_id FROM file")$download_id, 95L)
+})
+
 test_that("a client syncs, and the steps choose the files", {
   local_api()
   d <- withr::local_tempdir()
@@ -75,7 +147,7 @@ test_that("sync indexes the catalogue, download unpacks it, and every step can b
   conv_dir <- file.path(d, "download/processed/ffs/us")
   expect_equal(tree(at_dir), c("ggs2_w1_at_v1.1.dta", "ggs2_w1_at_v1.1.sav"))
   expect_equal(tree(ffs_dir), c("ffs_us.dat", "ffs_us.sps", "ffs_us.tbl"))  # FFS: raw here
-  expect_equal(tree(conv_dir), "converted_data.dta")  # and converted (dta by default) in download/processed
+  expect_equal(tree(conv_dir), "converted_data_ffs_us.dta")  # and converted (dta by default) in download/processed
   sps <- read_text(file.path(ffs_dir, "ffs_us.sps"))  # rewritten: names with _, FILE= the new .dat
   expect_true(startsWith(sps, "DATA LIST FILE='ffs_us.dat' records=2\r\n"))
   expect_true(grepl("V004_01  15-16", sps, fixed = TRUE) && grepl("\r\n V005_01\r\n", sps, fixed = TRUE))
@@ -97,7 +169,7 @@ test_that("sync indexes the catalogue, download unpacks it, and every step can b
   expect_equal(again(ext = "dta"), c(0, 4))  # a subset for the others; FFS already has its dta
   expect_equal(again(ext = "csv"), c(0, 4))  # FFS converts to dta or sav only: csv means its default dta
   expect_equal(again(ext = "sav"), c(1, 3))  # FFS converted to sav as well
-  expect_equal(tree(conv_dir), c("converted_data.dta", "converted_data.sav"))
+  expect_equal(tree(conv_dir), c("converted_data_ffs_us.dta", "converted_data_ffs_us.sav"))
   writeBin(charToRaw("my edits"), file.path(at_dir, "ggs2_w1_at_v1.1.dta"))
   expect_equal(again(metadata = TRUE), c(4, 0))
   expect_equal(read_text(file.path(at_dir, "ggs2_w1_at_v1.1.dta")), "my edits")  # fetched again for the docs: file kept
@@ -110,7 +182,7 @@ test_that("sync indexes the catalogue, download unpacks it, and every step can b
   unlink(ffs_dir, recursive = TRUE)  # raw files deleted by hand: downloaded again
   expect_equal(again(), c(1, 3))
   expect_equal(again(ext = "dta"), c(0, 4))  # no ext converts to dta too
-  expect_true("ffs_us.dat" %in% tree(ffs_dir) && "converted_data.dta" %in% tree(conv_dir))
+  expect_true("ffs_us.dat" %in% tree(ffs_dir) && "converted_data_ffs_us.dta" %in% tree(conv_dir))
 
   # every run is in the log next to the data, the key never is
   text <- read_text(file.path(d, "ggpclient.log"))

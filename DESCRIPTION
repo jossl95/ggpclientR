@@ -1,7 +1,7 @@
 Package: ggpclient
 Title: Download, Label and Consolidate Data from the GGP Data API
-Version: 0.4.0
-Authors@R: person("Jos", "Slabbekoorn", email = "maintainer@example.org", role = c("aut", "cre"), comment = c(note = "placeholder e-mail: set it before publishing"))
+Version: 0.5.0
+Authors@R: person("Jos", "Slabbekoorn", email = "slabbekoorn@nidi.nl", role = c("aut", "cre"))
 Description: Indexes the data API of the Generations and Gender Programme (GGP), downloads the GGS, FFS and
     teaching datasets with a personal API key, checks them against their SHA-256 checksums, unpacks them,
     converts them to parquet with their variable and value labels, and stacks the countries of each round and

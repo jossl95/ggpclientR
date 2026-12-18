@@ -71,6 +71,21 @@ db_upsert <- function(con, slug, d) {
   invisible()
 }
 
+#' Remove datasets and files absent from the current API catalogue
+#' @noRd
+db_prune <- function(con, slugs) {
+  slugs <- unique(as.character(slugs))
+  slugs <- slugs[!is.na(slugs) & nzchar(slugs)]
+  if (!length(slugs)) {
+    cli::cli_abort("refusing to empty the catalogue", class = "ggp_error")
+  }
+  marks <- paste(rep("?", length(slugs)), collapse = ",")
+  stale <- sprintf("(SELECT id FROM dataset WHERE slug NOT IN (%s))", marks)
+  DBI::dbExecute(con, paste("DELETE FROM file WHERE dataset_id IN", stale), params = as.list(slugs))
+  DBI::dbExecute(con, sprintf("DELETE FROM dataset WHERE slug NOT IN (%s)", marks), params = as.list(slugs))
+  invisible()
+}
+
 #' Record the folder and what is in it: `kept` (datafile types, "raw", "meta")
 #' @noRd
 db_mark_downloaded <- function(con, download_id, rel_path, kept) {

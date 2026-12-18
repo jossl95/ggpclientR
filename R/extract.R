@@ -2,7 +2,26 @@
 
 DATA_EXT <- c("dta", "sav", "rds", "csv")
 ARCHIVE_EXT <- c("zip", "7z") # the portal serves both, and some ".7z" files are really zips: content decides
-MAX_DEPTH <- 5 # shortcut: no cap on unpacked size, fine for archives from the portal; add one if that changes
+MAX_DEPTH <- 5
+MAX_MEMBER_BYTES <- 8 * 1024^3
+MAX_TOTAL_BYTES <- 32 * 1024^3
+
+extract_budget <- function() {
+  e <- new.env(parent = emptyenv())
+  e$used <- 0
+  e$member_limit <- getOption("ggpclient.max_member_bytes", MAX_MEMBER_BYTES)
+  e$total_limit <- getOption("ggpclient.max_total_bytes", MAX_TOTAL_BYTES)
+  e
+}
+
+check_declared_size <- function(budget, name, size) {
+  if (!is.na(size) && size > budget$member_limit) {
+    cli::cli_abort("archive member {.file {name}} exceeds the extraction limit ({size} bytes)", class = "ggp_error")
+  }
+  if (!is.na(size) && budget$used + size > budget$total_limit) {
+    cli::cli_abort("archive extraction exceeds the total limit at {.file {name}}", class = "ggp_error")
+  }
+}
 
 #' One extension, several, or NULL for all datafile types; any case, with or without a dot
 #' @noRd
@@ -54,18 +73,29 @@ is_archive <- function(path) {
   identical(magic[1:2], as.raw(c(0x50, 0x4b))) || identical(magic, as.raw(c(0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c)))
 }
 
-# member i of the archive, written whole or not at all
-write_member <- function(path, i, target) {
+# member i of the archive, written whole or not at all; declared and streamed sizes both count
+write_member <- function(path, i, target, budget, name, declared = NA_real_) {
+  check_declared_size(budget, name, declared)
   atomic(target, \(part) {
     src <- archive::archive_read(path, file = i)
     open(src, "rb")
     on.exit(close(src), add = TRUE)
     out <- file(part, "wb")
     on.exit(close(out), add = TRUE, after = FALSE)
+    member_size <- 0
     repeat {
       chunk <- readBin(src, "raw", 2^20)
       if (!length(chunk)) break
+      member_size <- member_size + length(chunk)
+      if (member_size > budget$member_limit) {
+        cli::cli_abort("archive member {.file {name}} exceeds the extraction limit while writing",
+                       class = "ggp_error")
+      }
+      if (budget$used + length(chunk) > budget$total_limit) {
+        cli::cli_abort("archive extraction exceeds the total limit at {.file {name}}", class = "ggp_error")
+      }
       writeBin(chunk, out)
+      budget$used <- budget$used + length(chunk)
     }
   })
 }
@@ -76,7 +106,8 @@ write_member <- function(path, i, target) {
 #' is unless force, which also removes the same datafile saved under an old, differently cased name. Returns
 #' the number of matching files (written or already there).
 #' @noRd
-unpack <- function(path, dest, ext, metadata, force = FALSE, depth = 0) {
+unpack <- function(path, dest, ext, metadata, force = FALSE, depth = 0, budget = NULL) {
+  budget <- budget %||% extract_budget()
   n <- 0L
   members <- archive::archive(path)
   for (i in seq_len(nrow(members))) {
@@ -87,11 +118,13 @@ unpack <- function(path, dest, ext, metadata, force = FALSE, depth = 0) {
     suffix <- suffix_of(fname)
     if (suffix %in% ARCHIVE_EXT && depth < MAX_DEPTH) {
       inner <- tempfile()
-      write_member(path, i, inner)
+      write_member(path, i, inner, budget, members$path[i], as.numeric(members$size[i]))
       if (is_archive(inner)) {
-        n <- n + unpack(inner, file.path(folder, tolower(tools::file_path_sans_ext(fname))), ext, metadata, force,
-                        depth + 1)
-        unlink(inner)
+        n <- n + tryCatch(
+          unpack(inner, file.path(folder, tolower(tools::file_path_sans_ext(fname))), ext, metadata, force,
+                 depth + 1, budget),
+          finally = unlink(inner)
+        )
         next
       }
       unlink(inner)
@@ -101,7 +134,7 @@ unpack <- function(path, dest, ext, metadata, force = FALSE, depth = 0) {
       if (force || !file.exists(target)) {
         dir.create(folder, recursive = TRUE, showWarnings = FALSE)
         if (force && suffix %in% DATA_EXT) drop_case_variants(target)
-        write_member(path, i, target)
+        write_member(path, i, target, budget, members$path[i], as.numeric(members$size[i]))
       }
       n <- n + 1L
     }
@@ -138,17 +171,37 @@ place <- function(tmp, dest, stem, docs, force = FALSE) {
   files <- sort(list.files(tmp, recursive = TRUE, full.names = TRUE, all.files = TRUE, no.. = TRUE))
   suffix <- file_type(files)
   count <- table(suffix)
-  for (i in seq_along(files)) {
-    rel <- substring(files[i], nchar(tmp) + 2L)
-    target <- if (suffix[i] %in% DATA_FILES) { # shortcut: two datafiles of one name in different archive folders keep the first
-      file.path(dest, if (count[[suffix[i]]] == 1) paste0(stem, suffix[i]) else
-        paste0(stem, "_", tolower(tools::file_path_sans_ext(basename(rel))), suffix[i]))
-    } else {
-      file.path(docs, rel)
+  rel <- substring(files, nchar(tmp) + 2L)
+  target <- vapply(seq_along(files), \(i) if (suffix[i] %in% DATA_FILES) {
+    file.path(dest, if (count[[suffix[i]]] == 1) paste0(stem, suffix[i]) else
+      paste0(stem, "_", tolower(tools::file_path_sans_ext(basename(rel[i]))), suffix[i]))
+  } else {
+    file.path(docs, rel[i])
+  }, character(1))
+
+  keys <- tolower(posix(target))
+  collisions <- unique(keys[duplicated(keys)])
+  for (key in collisions) {
+    idx <- which(keys == key & suffix %in% DATA_FILES)
+    for (i in idx) {
+      parent <- posix(dirname(rel[i]))
+      tag <- if (parent == ".") "root" else trimws(gsub("[^a-z0-9]+", "_", tolower(parent)), whitespace = "_")
+      target[i] <- file.path(dest, paste0(stem, "_", tolower(tools::file_path_sans_ext(basename(rel[i]))),
+                                          "_", tag, suffix[i]))
     }
-    if (force || !file.exists(target)) {
-      dir.create(dirname(target), recursive = TRUE, showWarnings = FALSE)
-      file.rename(files[i], target)
+  }
+  keys <- tolower(posix(target))
+  dup <- which(duplicated(keys))
+  if (length(dup)) {
+    first <- match(keys[dup[1]], keys)
+    cli::cli_abort("archive members {.file {rel[first]}} and {.file {rel[dup[1]]}} map to the same destination",
+                   class = "ggp_error")
+  }
+
+  for (i in seq_along(files)) {
+    if (force || !file.exists(target[i])) {
+      dir.create(dirname(target[i]), recursive = TRUE, showWarnings = FALSE)
+      if (!file.rename(files[i], target[i])) cli::cli_abort("cannot move extracted file to {.file {target[i]}}")
     }
   }
 }

@@ -14,14 +14,16 @@ test_that("read, preprocess and consolidate", {
   utils::write.csv(data.frame(id = 3, age = "n/a", x = 1.5, dem07_1801 = 5, att12_2101 = 7), file.path(nl, "NL.csv"), row.names = FALSE)
   dir.create(ffs, recursive = TRUE)
   writeLines("raw", file.path(ffs, "ffs_us.sps"))
-  labelled_dta(file.path(pre, "ffs/us/converted_data.dta"), data.frame(V1 = 1), labels = list(V1 = "Age"))
+  labelled_dta(file.path(pre, "ffs/us/converted_data_ffs_us.dta"), data.frame(V1 = 1), labels = list(V1 = "Age"))
 
-  ffs_row <- row_of(project = "FFS", round = NA_integer_, series = "FFS", wave = "", country = "US", local_path = "ffs/us")
+  ffs_row <- row_of(project = "FFS", round = NA_integer_, series = "FFS", wave = "", country = "US",
+                    local_path = "ffs/us/ffs_us")
   s <- sources(ffs_row, root, pre)  # the labelled copy in processed, not the raw .sps
-  expect_equal(c(basename(s$path), s$rel), c("converted_data.dta", "ffs/us/converted_data.dta"))
+  expect_equal(c(basename(s$path), s$rel), c("converted_data_ffs_us.dta", "ffs/us/converted_data_ffs_us.dta"))
   r <- preprocess_rows(ffs_row, root, pre)  # parquet and meta.json next to the dta
   expect_equal(c(r$done, r$skipped, nrow(r$failed)), c(1, 0, 0))
-  expect_equal(tree(file.path(pre, "ffs/us")), c("converted_data.dta", "converted_data.meta.json", "converted_data.parquet"))
+  expect_equal(tree(file.path(pre, "ffs/us")),
+               c("converted_data_ffs_us.dta", "converted_data_ffs_us.meta.json", "converted_data_ffs_us.parquet"))
   r <- preprocess_rows(ffs_row, root, pre)  # its own parquet is not a source
   expect_equal(c(r$done, r$skipped), c(0, 1))
 
@@ -83,8 +85,25 @@ test_that("read, preprocess and consolidate", {
   expect_equal(country_columns(f, "DE"), "v1_1401")
   cz <- file.path(d, "own", "ggs-ii/pilot/cz") # two versions side by side: each row takes its own files
   dir.create(cz, recursive = TRUE)
-  for (f in c("ggs2_pilot_cz_v0.3.dta", "ggs2_pilot_cz_v0.3.sav", "ggs2_pilot_cz_v0.2.dta")) writeLines("x", file.path(cz, f))
-  expect_equal(basename(own_files(file.path(d, "own"), "ggs-ii/pilot/cz/ggs2_pilot_cz_v0.3")), "ggs2_pilot_cz_v0.3.dta")
+  for (f in c("ggs2_pilot_cz.dta", "ggs2_pilot_cz_part.dta", "ggs2_pilot_cz_v0.3.dta",
+              "ggs2_pilot_cz_v0.3_part.dta", "ggs2_pilot_cz_v0.3.sav", "ggs2_pilot_cz_v0.2.dta")) {
+    writeLines("x", file.path(cz, f))
+  }
+  expect_equal(basename(own_files(file.path(d, "own"), "ggs-ii/pilot/cz/ggs2_pilot_cz_v0.3")),
+               c("ggs2_pilot_cz_v0.3.dta", "ggs2_pilot_cz_v0.3_part.dta"))
+  expect_equal(basename(own_files(file.path(d, "own"), "ggs-ii/pilot/cz/ggs2_pilot_cz")),
+               c("ggs2_pilot_cz.dta", "ggs2_pilot_cz_part.dta"))
+
+  versions <- file.path(d, "versions")
+  for (f in c("converted_data_ffs_us_v1.0.dta", "converted_data_ffs_us_v2.0.dta", "converted_data.dta")) {
+    labelled_dta(file.path(versions, "ffs/us", f), data.frame(V1 = 1))
+  }
+  r1 <- row_of(project = "FFS", local_path = "ffs/us/ffs_us_v1.0")
+  r2 <- row_of(project = "FFS", local_path = "ffs/us/ffs_us_v2.0")
+  legacy <- row_of(project = "FFS", local_path = "ffs/us/ffs_us")
+  expect_equal(basename(sources(r1, root, versions)$path), "converted_data_ffs_us_v1.0.dta")
+  expect_equal(basename(sources(r2, root, versions)$path), "converted_data_ffs_us_v2.0.dta")
+  expect_equal(basename(sources(legacy, root, versions)$path), "converted_data.dta")
   expect_length(list.files(d, "\\.part", recursive = TRUE, all.files = TRUE), 0)
 })
 

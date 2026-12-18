@@ -28,3 +28,37 @@ test_that("7z archives like the portal serves them", {
   expect_equal(unpack_file(f, "x.zip", file.path(root, "c"), "dta", FALSE), 1L)
   expect_equal(tree(file.path(root, "c")), "fake/z.dta")
 })
+
+test_that("archive extraction enforces member and shared total limits", {
+  root <- withr::local_tempdir()
+  member <- save_raw(make_zip(list("large.dta" = strrep("x", 20))), file.path(root, "member.zip"))
+  withr::local_options(ggpclient.max_member_bytes = 10, ggpclient.max_total_bytes = 1000)
+  expect_error(unpack_dataset(member, "member.zip", file.path(root, "member"), "dataset", "dta", FALSE),
+               "member.*exceeds the extraction limit")
+  expect_false(dir.exists(file.path(root, "member")))
+
+  total <- save_raw(make_zip(list("a.dta" = strrep("a", 8), "b.dta" = strrep("b", 8))), file.path(root, "total.zip"))
+  withr::local_options(ggpclient.max_member_bytes = 1000, ggpclient.max_total_bytes = 12)
+  expect_error(unpack_dataset(total, "total.zip", file.path(root, "total"), "dataset", "dta", FALSE),
+               "total limit")
+  expect_false(dir.exists(file.path(root, "total")))
+
+  inner <- make_zip(list("nested.dta" = strrep("n", 10)))
+  nested <- save_raw(make_zip(list("inner.zip" = inner)), file.path(root, "nested.zip"))
+  withr::local_options(ggpclient.max_member_bytes = 10000, ggpclient.max_total_bytes = length(inner) + 5)
+  expect_error(unpack_dataset(nested, "nested.zip", file.path(root, "nested"), "dataset", "dta", FALSE),
+               "total limit")
+  expect_length(list.files(root, pattern = "^\\.unpack-", all.files = TRUE), 0)
+})
+
+test_that("datafile collisions use parent paths or fail before moving", {
+  root <- withr::local_tempdir()
+  z <- save_raw(make_zip(list("A/x.dta" = "a", "B/x.dta" = "b")), file.path(root, "collision.zip"))
+  expect_equal(unpack_dataset(z, "collision.zip", file.path(root, "out"), "dataset", "dta", FALSE), 2L)
+  expect_equal(tree(file.path(root, "out")), c("dataset_x_a.dta", "dataset_x_b.dta"))
+
+  bad <- save_raw(make_zip(list("A-B/x.dta" = "a", "A B/x.dta" = "b")), file.path(root, "ambiguous.zip"))
+  expect_error(unpack_dataset(bad, "ambiguous.zip", file.path(root, "bad"), "dataset", "dta", FALSE),
+               "map to the same destination")
+  expect_false(dir.exists(file.path(root, "bad")))
+})

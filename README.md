@@ -32,7 +32,9 @@ A `.env` file with that line in your working directory works too; keep it out of
 
 `ggp_sync()` works without a key and lists the public catalogue. `ggp_sync()` lists every file; only those your key may download (the API's `can_download`: you have an approved data
 agreement for it) are in `ggp_rows()` and downloaded. The others are named in a warning when `ggp_download()` chooses them.
-Every file is downloaded through its checksum-pinned Every file is downloaded through its checksum-pinned
+Each successful sync makes the catalogue a current mirror of the API: entries no longer returned are removed, while
+files already downloaded stay on disk. A failed, empty, or unusable response leaves the existing catalogue unchanged.
+Every file is downloaded through its checksum-pinned
 link (`/api/v1/files/<id>/download?sha256=...`) and checked against that SHA-256, so a file that changed on the server
 fails instead of silently replacing your data. The key is never stored or logged; keep it out of scripts.
 
@@ -42,7 +44,6 @@ fails instead of silently replacing your data. The key is never stored or logged
 library(ggpclient)
 
 p <- ggp_client()                # syncs the catalogue
-
 p |> ggp_download(project = "ggs", round = 2, ext = "dta")  # every GGS-II country, .dta only: done, skipped, failed
 p |> ggp_preprocess()            # the files ggp_download() chose: each to parquet + meta.json
 p |> ggp_consolidate()           # one parquet per wave, all countries stacked
@@ -100,8 +101,10 @@ The consolidated labels are harmonized over the countries, each country voting o
 ## Other data
 
 - **FFS** comes as fixed-width `.dat` with SPSS syntax (`.sps`) and frequency tables (`.tbl`), kept in
-  `download/raw/ffs/<cc>/`. The download also converts it, with labels, to `download/processed/ffs/<cc>/converted_data.dta`
-  (`ext = "sav"` for `.sav`). In SPSS you can run the `.sps` itself. One dataset by hand: `ggp_convert_ffs("AUSTRIA.SPS", ext = "dta")`.
+  `download/raw/ffs/<cc>/`. The download also converts it, with labels, to
+  `download/processed/ffs/<cc>/converted_data_<dataset-stem>.dta` (`ext = "sav"` for `.sav`). Versioned releases use
+  distinct converted files. In SPSS you can run the `.sps` itself. One dataset by hand:
+  `ggp_convert_ffs("AUSTRIA.SPS", ext = "dta")`.
 - **Versions**: the newest release of a dataset is the dataset itself (`ggs2-at-wave1`); older releases are listed as
   `ggs2-at-wave1-v1-0` and selected with `all_versions = TRUE`. `catalogue.sqlite` keeps each file's download link and
   `sha256`: save them with your analysis to document exactly which bytes you used.
@@ -118,6 +121,8 @@ The consolidated labels are harmonized over the countries, each country voting o
 - Every step is logged to `data/ggpclient.log`; `options(ggpclient.verbose = TRUE)` shows every line on screen. The
   API key never is logged.
 - The API allows 60 downloads a minute; a download that hits the limit waits and is tried again.
+- Archive extraction is limited to 8 GiB per member and 32 GiB in total across nested archives. For a known larger
+  archive, raise `options(ggpclient.max_member_bytes = ..., ggpclient.max_total_bytes = ...)` explicitly.
 - Downloading, unpacking, preprocessing and the Stata export run in background R processes (mirai), `concurrency` at a
   time, also on Windows. They stay for the next step; `ggp_stop_workers()` ends them. Each worker downloads a file and
   unpacks it at once. The package must be installed (not just loaded with `devtools::load_all()`): the workers load it.
