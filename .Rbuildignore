@@ -11,3 +11,5 @@
 ^docs$
 ^\.gitattributes$
 ^deploy-docs\.sh$
+^\.env$
+^ggp_client_python$
