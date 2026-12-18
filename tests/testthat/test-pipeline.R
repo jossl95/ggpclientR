@@ -130,7 +130,7 @@ test_that("the GGS pipeline: download, preprocess, consolidate, Stata", {
          stata = ggp_stata(p))
   }
   steps <- suppressMessages(run())
-  expect_equal(steps$download$failed$name, "ggs2-nl-wave1")  # the fake NL file needs an agreement: reported
+  expect_equal(nrow(steps$download$failed), 0L)  # the fake NL file needs an agreement: left out of the downloads
   expect_equal(c(steps$download$done, steps$stata$done), c(1, 1))
   expect_equal(tree(file.path(data, "download/raw")), "ggs-ii/w1/at/ggs2_w1_at_v1.1.dta")  # GGS only, dta only
   cons <- file.path(data, "download/consolidated")

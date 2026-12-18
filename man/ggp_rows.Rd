@@ -10,8 +10,9 @@ ggp_rows(p)
 \item{p}{A \code{\link[=ggp_client]{ggp_client()}}.}
 }
 \value{
-A data frame with one row per file: its dataset (\code{slug}, \code{project}, \code{round}, \code{series}, \code{wave}, \code{country},
-\code{version}, ...), the file (\code{download_id}, \code{url}, \code{sha256}) and where it is on disk (\code{local_path}, \code{fetched}).
+A data frame with one row per file that your key may download: its dataset (\code{slug}, \code{project}, \code{round},
+\code{series}, \code{wave}, \code{country}, \code{version}, ...), the file (\code{download_id}, \code{url}, \code{sha256}, \code{can_download}) and where
+it is on disk (\code{local_path}, \code{fetched}). Files that need an approved data agreement, or an API key, are left out.
 Read from the catalogue each time, so it is current after \code{\link[=ggp_download]{ggp_download()}} too, also when that ran in the background.
 }
 \description{

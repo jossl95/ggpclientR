@@ -24,9 +24,10 @@ Downloading needs your personal API key. Create one on the portal, under your ac
 GGP_API_KEY=...
 ```
 
-`ggp_client()` reads it from there; `ggp_client(api_key = ...)` overrides it. Without a key, `ggp_sync()` still lists
-the public catalogue, and a download of a protected file fails with "A personal API key is required". A key the API
-does not accept stops `ggp_sync()` with an error of class `ggp_api_key_error`.
+`ggp_client()` reads it from there, else from a `.env` file (`GGP_API_KEY=...`) in the working directory;
+`ggp_client(api_key = ...)` overrides both. Without a key, `ggp_sync()` still lists the public catalogue. `ggp_sync()` lists every file; only those your key may download (the API's `can_download`: you have an approved data
+agreement for it) are in `ggp_rows()` and downloaded. The others are named in a warning after `ggp_sync()`.
+A key the API does not accept stops `ggp_sync()` with an error of class `ggp_api_key_error`.
 
 ::: {.callout-warning}
 The API key works like a password. Keep it out of scripts and repositories: `~/.Renviron` is the place for it.
@@ -54,7 +55,7 @@ not matter, and a value that is not in the catalogue is an error, not an empty r
 
 | filter | values |
 |---|---|
-| `project` | `"ggs"`, `"ffs"`, `"teaching"` |
+| `project` | `"ggs"`, `"ffs"`, `"hh"`, `"additional"`, `"teaching"` |
 | `round` | `1`, `2` (or `"i"`, `"ii"`) |
 | `wave` | `"w1"`, `"w2"`, `"pilot"`, ...; for `teaching` the level, e.g. `"starter"` |
 | `country` | two-letter codes: `"nl"`, `"at"`, ... |

@@ -41,8 +41,8 @@ async_step <- function(p, fn, args) {
 #'
 #' @param data_dir Where everything is kept.
 #' @param api_key Your personal API key, created on the portal under your account. Default: the `GGP_API_KEY`
-#'   environment variable, the better place for it. Without a key, [ggp_sync()] lists the public catalogue and
-#'   downloads of protected files fail. It works like a password: it is never logged, stored or shown, and is sent to
+#'   environment variable, the better place for it, else `GGP_API_KEY` in a `.env` file in the working directory.
+#'   Without a key, [ggp_sync()] lists the public catalogue and only its open files can be downloaded. It works like a password: it is never logged, stored or shown, and is sent to
 #'   the GGP API only.
 #' @param concurrency How many downloads, and how many files processed, at a time.
 #' @param project,round,wave,country Filters: one value, several, or `NULL` for all. Case does not matter:
@@ -73,7 +73,7 @@ ggp_client <- function(data_dir = "data", api_key = NULL, concurrency = 4, proje
   p$consolidated <- file.path(data_dir, "download", "consolidated")
   key <- if (is.null(api_key) || is.na(api_key)) Sys.getenv("GGP_API_KEY", "") else api_key
   key <- trimws(key)
-  if (!nzchar(key)) key <- NA_character_
+  if (!nzchar(key)) key <- key_from_env_file()
   p$api_key <- local({ # a function, so that printing or str() of the client never shows the key
     k <- key
     function() k
@@ -88,6 +88,26 @@ ggp_client <- function(data_dir = "data", api_key = NULL, concurrency = 4, proje
   class(p) <- "ggp_client"
   refresh(p)
   p
+}
+
+#' GGP_API_KEY from a .env file (lines NAME=value, spaces and quotes allowed), else NA
+#' @noRd
+key_from_env_file <- function(path = ".env") {
+  lines <- tryCatch(suppressWarnings(readLines(path, warn = FALSE, encoding = "UTF-8")), error = \(e) character())
+  m <- regmatches(lines, regexec("^\\s*(?:export\\s+)?GGP_API_KEY\\s*=\\s*(.*?)\\s*$", lines, perl = TRUE))
+  m <- Filter(length, m)
+  if (!length(m)) {
+    return(NA_character_)
+  }
+  v <- m[[1]][2]
+  q <- substr(v, 1, 1)
+  if (nchar(v) >= 2 && q %in% c("'", "\"") && substr(v, nchar(v), nchar(v)) == q) {
+    v <- substr(v, 2, nchar(v) - 1)
+  } else {
+    v <- sub("\\s+#.*$", "", v) # a comment after the value
+  }
+  v <- trimws(v)
+  if (nzchar(v)) v else NA_character_
 }
 
 #' @export
@@ -107,8 +127,9 @@ refresh <- function(p) {
 #' The files a client works on
 #'
 #' @param p A [ggp_client()].
-#' @return A data frame with one row per file: its dataset (`slug`, `project`, `round`, `series`, `wave`, `country`,
-#'   `version`, ...), the file (`download_id`, `url`, `sha256`) and where it is on disk (`local_path`, `fetched`).
+#' @return A data frame with one row per file that your key may download: its dataset (`slug`, `project`, `round`,
+#'   `series`, `wave`, `country`, `version`, ...), the file (`download_id`, `url`, `sha256`, `can_download`) and where
+#'   it is on disk (`local_path`, `fetched`). Files that need an approved data agreement, or an API key, are left out.
 #'   Read from the catalogue each time, so it is current after [ggp_download()] too, also when that ran in the background.
 #' @export
 ggp_rows <- function(p) refresh(p)$rows # a background step may have changed the catalogue
@@ -173,11 +194,19 @@ ggp_sync <- function(p, dump = NULL) {
   x <- parse_files(jsonlite::parse_json(body))
   for (name in names(x$skipped)) ggp_log(p$log, "warning", "sync: %s left out: %s", name, x$skipped[[name]])
   found <- x$found
-  DBI::dbWithTransaction(p$con, for (slug in sort_slugs(names(found))) db_upsert(p$con, slug, found[[slug]]))
+  DBI::dbWithTransaction(p$con, for (slug in sort_slugs(names(found), found)) db_upsert(p$con, slug, found[[slug]]))
   refresh(p)
   ggp_log(p$log, "info", "sync: indexed %d datasets (%d files), %d files left out%s", length(found),
           sum(vapply(found, \(d) length(d$files), integer(1))), length(x$skipped),
           if (is.na(p$api_key())) "; no API key: public catalogue only" else "")
+  all <- do.call(db_select, c(list(p$con), p$filters))
+  blocked <- unique(all$slug[!is.na(all$sha256) & !is.na(all$can_download) & all$can_download == 0L]) # catalogue order
+  if (length(blocked)) {
+    ggp_log(p$log, "warning", "sync: %d of the datasets you selected are left out of downloads, %s: %s%s",
+            length(blocked), if (is.na(p$api_key())) "they need your personal API key (GGP_API_KEY)" else
+              "they need an approved data agreement", paste(utils::head(blocked, 10), collapse = ", "),
+            if (length(blocked) > 10) sprintf(" and %d more", length(blocked) - 10L) else "")
+  }
   new_result("sync", length(found), length(x$skipped), found = found,
              left_out = failures(names(x$skipped), unlist(x$skipped, use.names = FALSE)))
 }
@@ -225,6 +254,7 @@ download_one <- function(j) {
       unlink(j$part)
       hint <- switch(as.character(status),
                      "401" = if (is.na(j$key)) " (set GGP_API_KEY to your personal API key)" else " (GGP_API_KEY)",
+                     "403" = " (request access to this dataset on the portal, then run sync)",
                      "409" = " (the file changed since the last sync: run sync)", "")
       return(list(error = sprintf("HTTP %d: %s%s", status, detail %|NA|% "error", hint)))
     }

@@ -26,6 +26,12 @@ test_that("parsing gives what the Python package gives", {
   expect_equal(canon(slugs), sort_names(want$slugs))
   x <- parse_files(jsonlite::read_json(fixture("api", "files.json")))
   expect_equal(canon(list(datasets = x$found, skipped = x$skipped)), sort_names(want$files))
+  all <- c(x$found, parse_files(jsonlite::read_json(fixture("api", "catalogue.json")))$found)
+  described <- lapply(stats::setNames(names(all), names(all)), \(s) {
+    p <- describe(s, all[[s]])
+    c(p, naming(p, s, if (is.na(all[[s]]$version)) p$version else all[[s]]$version))
+  })
+  expect_equal(canon(described), sort_names(want$described))
 })
 
 test_that("harmonized labels are what the Python package gives", {

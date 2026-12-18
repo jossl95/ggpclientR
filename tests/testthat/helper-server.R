@@ -49,8 +49,9 @@ api_handler <- function(req, res) {
     return(json(401L, "Invalid or expired API key."))
   }
   path <- req$path
-  if (path == "/api/v1/files") {
-    return(res$set_header("content-type", "application/json")$send(locals$files_json))
+  if (path == "/api/v1/files") { # without a key every file is listed, as the public catalogue, but none may be downloaded
+    return(res$set_header("content-type", "application/json")$send(
+      if (is.null(auth)) locals$files_json_public else locals$files_json))
   }
   id <- sub("^/api/v1/files/([0-9]+)/download$", "\\1", path)
   f <- locals$downloads[[id]]
@@ -88,6 +89,8 @@ start_api <- function(env, at_zip = AT_ZIP, mode = NULL) {
   app <- webfakes::new_app()
   app$locals$key <- KEY
   app$locals$files_json <- as.character(jsonlite::toJSON(api_files(at_zip), auto_unbox = TRUE, null = "null"))
+  app$locals$files_json_public <- as.character(jsonlite::toJSON(
+    lapply(api_files(at_zip), \(e) utils::modifyList(e, list(can_download = FALSE))), auto_unbox = TRUE, null = "null"))
   app$locals$downloads <- stats::setNames(lapply(FILES, \(f) {
     body <- file_content(f[[1]], at_zip)
     list(body = body, sha256 = sha256_of(body))

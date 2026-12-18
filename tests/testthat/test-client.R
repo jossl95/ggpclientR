@@ -6,10 +6,10 @@ test_that("a client holds the catalogue and the rows its filters select", {
   p <- ggp_client(d, KEY, project = "ggs", round = 2, wave = "w1", country = c("at", "nl"))
   expect_equal(nrow(ggp_rows(p)), 0L)  # empty catalogue until the first sync
   s <- ggp_sync(p)
-  expect_equal(ggp_rows(p)$slug, c("ggs2-at-wave1", "ggs2-nl-wave1"))  # refreshed by sync, filters applied
+  expect_equal(ggp_rows(p)$slug, "ggs2-at-wave1")  # refreshed by sync, filters applied; NL needs an agreement
   expect_s3_class(s, "ggp_result")
   expect_equal(formals(ggp_client)$data_dir, "data")
-  expect_output(print(p), "2 files")
+  expect_output(print(p), "1 files")
   expect_error(ggp_client(d, concurrency = 0), "concurrency")
   expect_false(grepl(KEY, paste(capture.output(str(p), print(p)), collapse = "\n"), fixed = TRUE))  # never shows the key
 })
@@ -37,11 +37,13 @@ test_that("sync indexes the catalogue, download unpacks it, and every step can b
   expect_error(db_select(con, round = 1), "unknown round")  # no GGS-I in this catalogue
   expect_error(db_select(con, country = c("nl", "xx")), "unknown country")
 
+  # NL needs an agreement (can_download false): listed, but not downloadable
+  expect_equal(db_select(con, country = "nl")$can_download, 0L)
+  expect_equal(slugs(country = c("nl", "at"), downloadable = TRUE), "ggs2-at-wave1")
+
   dl <- file.path(d, "dl")
   r <- suppressMessages(ggp_download(p, rows = db_select(con, downloadable = TRUE), root = dl))
-  expect_equal(c(r$done, r$skipped), c(4L, 0L))
-  expect_equal(r$failed$name, "ggs2-nl-wave1")
-  expect_match(r$failed$error, "HTTP 403: Sign the data agreement", fixed = TRUE)
+  expect_equal(c(r$done, r$skipped, nrow(r$failed)), c(4L, 0L, 0L))
 
   at_dir <- file.path(dl, "ggs-ii/w1/at")  # the country folder: files named after the dataset
   ffs_dir <- file.path(dl, "ffs/us")
@@ -90,7 +92,9 @@ test_that("sync indexes the catalogue, download unpacks it, and every step can b
   for (line in c("INFO sync: indexed 5 datasets (6 files), 2 files left out",
                  "WARNING sync: ggs2-fr-wave1 1.0 (file 99) left out: no checksum-pinned download link",
                  "INFO downloaded ggs2-at-wave1: ", "files kept in ggs-ii/w1/at/ggs2_w1_at_v1.1",
-                 "ERROR failed ggs2-nl-wave1: HTTP 403", "INFO skipped ffs-us-thefamilyandfertilitysurvey: already in ffs/us/ffs_us")) {
+                 paste("WARNING sync: 1 of the datasets you selected are left out of downloads, they need an approved",
+                       "data agreement: ggs2-nl-wave1"),
+                 "INFO skipped ffs-us-thefamilyandfertilitysurvey: already in ffs/us/ffs_us")) {
     expect_true(grepl(line, text, fixed = TRUE), info = line)
   }
   for (f in list.files(d, all.files = TRUE, no.. = TRUE, full.names = TRUE)) {  # the catalogue too
@@ -113,12 +117,45 @@ test_that("an ext without matches fails and leaves no folder", {
 test_that("without a key, sync works and downloads say what is missing", {
   local_api()
   d <- withr::local_tempdir()
-  p <- ggp_client(d, country = "at")
+  withr::local_dir(d)  # no .env here
+  p <- ggp_client(d, project = "ggs")
   expect_equal(suppressMessages(ggp_sync(p))$done, 5L)
-  r <- suppressMessages(ggp_download(p, ext = "dta"))
+  expect_equal(nrow(ggp_rows(p)), 0L)  # listed, but nothing may be downloaded
+  r <- suppressMessages(ggp_download(p, rows = db_select(p$con, country = "at"), ext = "dta"))  # tried anyway
   expect_equal(r$done, 0L)
   expect_match(r$failed$error, "A personal API key is required. (set GGP_API_KEY", fixed = TRUE)
-  expect_match(read_text(file.path(d, "ggpclient.log")), "no API key: public catalogue only")
+  text <- read_text(file.path(d, "ggpclient.log"))
+  expect_match(text, "no API key: public catalogue only")
+  expect_match(text, "left out of downloads, they need your personal API key (GGP_API_KEY): ggs2-at-wave1, ggs2-nl-wave1",
+               fixed = TRUE)
+})
+
+test_that("a file without an agreement says why if tried", {
+  local_api()
+  d <- withr::local_tempdir()
+  p <- ggp_client(d, KEY, country = "nl")
+  suppressMessages(ggp_sync(p))
+  expect_equal(nrow(ggp_rows(p)), 0L)
+  r <- suppressMessages(ggp_download(p, rows = db_select(p$con, country = "nl")))  # tried anyway: the API refuses
+  expect_match(r$failed$error, "HTTP 403: Sign the data agreement for this dataset first. (request access", fixed = TRUE)
+})
+
+test_that("the key comes from a .env file if not set", {
+  withr::local_envvar(GGP_API_KEY = NA)
+  d <- withr::local_tempdir()
+  withr::local_dir(d)
+  expect_true(is.na(key_from_env_file()))  # no .env
+  for (line in c(paste0("GGP_API_KEY=", KEY), paste0("GGP_API_KEY = ", KEY), sprintf('export GGP_API_KEY="%s"', KEY),
+                 sprintf("GGP_API_KEY='%s'  ", KEY), paste0("GGP_API_KEY=", KEY, "  # mine"))) {
+    writeLines(c("# keys", "OTHER=x", line), ".env")
+    expect_equal(key_from_env_file(), KEY, info = line)
+  }
+  expect_equal(ggp_client(file.path(d, "x"))$api_key(), KEY)
+  expect_equal(ggp_client(file.path(d, "x"), "given")$api_key(), "given")  # an argument or GGP_API_KEY comes first
+  withr::local_envvar(GGP_API_KEY = "from-env")
+  expect_equal(ggp_client(file.path(d, "x"))$api_key(), "from-env")
+  writeLines("GGP_API_KEY=", ".env")
+  expect_true(is.na(key_from_env_file()))
 })
 
 test_that("a wrong key stops sync and is never shown", {

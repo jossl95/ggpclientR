@@ -14,7 +14,7 @@ SERIES <- list(
   ffs = list("FFS", NA_integer_, "FFS")
 )
 NO_WAVE <- "thefamilyandfertilitysurvey" # FFS is one survey per country
-NO_COUNTRY <- c("hh", "other") # Harmonized Histories and Additional Datasets, as older versions named them
+NO_COUNTRY <- c("hh", "additional", "other") # Harmonized Histories and Additional Datasets (older versions: other)
 
 # ggs2-at-wave1, ggs2-at-wave1-v1-0 (older version), upcoming-ggs2-fr-wave1
 SLUG_RE <- paste0("^(?<upcoming>upcoming-)?(?<key>[a-z0-9]+)-(?<cc>[a-z]{2})-",
@@ -80,6 +80,34 @@ parse_slug <- function(slug) {
        upcoming = nzchar(m[["upcoming"]]))
 }
 
+# a field of an API entry or dataset as one string: NULL and NA are ""
+field_of <- function(d, name) {
+  v <- d[[name]]
+  if (is.null(v) || length(v) != 1 || is.na(v)) "" else as.character(v)
+}
+
+#' What the catalogue stores of a dataset: parse_slug's fields, with the project, country and wave taken from the
+#' API's collection, country and wave when sync gave them. The slug alone misses some: GGS-I Turkey is
+#' ggs1-country-10-wave1, a country without a code, whose id part (country-10) then stands in for the code.
+#' @noRd
+describe <- function(slug, d) {
+  p <- parse_slug(slug)
+  key <- tolower(field_of(d, "collection"))
+  if (!nzchar(key)) {
+    return(p)
+  }
+  s <- SERIES[[key]] %||% list(toupper(key), NA_integer_, toupper(key))
+  wave <- tolower(field_of(d, "wave"))
+  country <- if (key %in% NO_COUNTRY) "" else toupper(field_of(d, "country"))
+  ds <- field_of(d, "dataset_id")
+  if (!nzchar(country) && !key %in% NO_COUNTRY && startsWith(ds, paste0(key, "-")) && endsWith(ds, paste0("-", wave)) &&
+      nchar(ds) > nchar(key) + nchar(wave) + 2L) {
+    country <- toupper(substr(ds, nchar(key) + 2L, nchar(ds) - nchar(wave) - 1L))
+  }
+  utils::modifyList(p, list(key = key, project = s[[1]], round = s[[2]], series = s[[3]], country = country,
+                            wave = if (wave %in% NO_WAVE) "" else sub("^wave", "w", wave)))
+}
+
 #' Folder and file stem, both lowercase, e.g. "ggs-ii/w1/at" and "ggs2_w1_at_v1.1"
 #' @noRd
 naming <- function(p, slug, version) {
@@ -92,10 +120,11 @@ naming <- function(p, slug, version) {
   list(rel_dir = tolower(paste(Filter(nzchar, c(p$series, wave, p$country)), collapse = "/")), stem = stem)
 }
 
-#' Slugs in catalogue order: project, round, wave, country, slug
+#' Slugs in catalogue order: project, round, wave, country, slug (found: the datasets as parse_files gives them,
+#' see describe)
 #' @noRd
-sort_slugs <- function(slugs) {
-  p <- lapply(slugs, parse_slug)
+sort_slugs <- function(slugs, found = list()) {
+  p <- lapply(slugs, \(s) describe(s, found[[s]] %||% list()))
   pick <- function(f, na = "") vapply(p, \(x) as.character(x[[f]] %|NA|% na), character(1))
   round <- vapply(p, \(x) if (is.na(x$round)) 0L else x$round, integer(1))
   slugs[order(pick("project"), round, pick("wave"), pick("country"), slugs, method = "radix")]
@@ -123,7 +152,8 @@ version_less <- function(a, b) {
 #' A dataset id (ggs2-at-wave1) lists every release. The newest is the dataset itself, an older one gets
 #' -v<version> (ggs2-at-wave1-v1-0), as the portal names its pages. Files of one release are one dataset with
 #' several files. A file without a checksum-pinned download_url (awaiting verification) is left out, and so is one
-#' whose id or version could not be a folder name.
+#' whose id, version, collection, wave or country could not be a folder name. A dataset keeps the API's collection,
+#' country and wave (see describe), a file whether your key may download it (can_download).
 #' @noRd
 parse_files <- function(entries) {
   ok <- list()
@@ -136,8 +166,11 @@ parse_files <- function(entries) {
     if (!pinned) {
       skipped[[name]] <- "no checksum-pinned download link yet (awaiting verification)"
     } else if (!grepl(SAFE_ID, e$dataset_id %||% "", perl = TRUE) ||
-               !grepl(SAFE_VERSION, if (nzchar(ver)) ver else "0", perl = TRUE)) {
-      skipped[[name]] <- "dataset id or version is not a safe folder name"
+               !grepl(SAFE_VERSION, if (nzchar(ver)) ver else "0", perl = TRUE) ||
+               !all(grepl(SAFE_ID, tolower(c(field_of(e, "collection"), field_of(e, "wave"),
+                                             if (nzchar(field_of(e, "country"))) field_of(e, "country") else "x")),
+                          perl = TRUE))) {
+      skipped[[name]] <- "dataset id, version, collection, wave or country is not a safe folder name"
     } else {
       ok[[length(ok) + 1L]] <- e
     }
@@ -157,9 +190,12 @@ parse_files <- function(entries) {
                                   collected_from = NA_character_, collected_to = NA_character_,
                                   colectica_url = NA_character_, files = list(),
                                   page_url = sprintf("%s/api/v1/datasets/%s/%s", ggp_base(), ds,
-                                                     if (latest) "latest" else paste0("v", version)))
+                                                     if (latest) "latest" else paste0("v", version)),
+                                  dataset_id = ds, collection = e$collection,
+                                  country = e$country %||% NA_character_, wave = e$wave)
     d$files[[length(d$files) + 1L]] <- list(download_id = as.integer(e$id), url = paste0(ggp_base(), e$download_url),
-                                            label = e$filename %||% NA_character_, size_mb = NA_real_, sha256 = e$sha256)
+                                            label = e$filename %||% NA_character_, size_mb = NA_real_, sha256 = e$sha256,
+                                            can_download = !isFALSE(e$can_download))
     found[[slug]] <- d
   }
   list(found = found, skipped = skipped)

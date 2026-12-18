@@ -21,8 +21,8 @@ ggp_client(
 \item{data_dir}{Where everything is kept.}
 
 \item{api_key}{Your personal API key, created on the portal under your account. Default: the \code{GGP_API_KEY}
-environment variable, the better place for it. Without a key, \code{\link[=ggp_sync]{ggp_sync()}} lists the public catalogue and
-downloads of protected files fail. It works like a password: it is never logged, stored or shown, and is sent to
+environment variable, the better place for it, else \code{GGP_API_KEY} in a \code{.env} file in the working directory.
+Without a key, \code{\link[=ggp_sync]{ggp_sync()}} lists the public catalogue and only its open files can be downloaded. It works like a password: it is never logged, stored or shown, and is sent to
 the GGP API only.}
 
 \item{concurrency}{How many downloads, and how many files processed, at a time.}

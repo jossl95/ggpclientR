@@ -29,7 +29,11 @@ example in `~/.Renviron` (`usethis::edit_r_environ()` opens it):
 GGP_API_KEY=...
 ```
 
-`ggp_sync()` works without a key and lists the public catalogue. Every file is downloaded through its checksum-pinned
+A `.env` file with that line in your working directory works too; keep it out of git.
+
+`ggp_sync()` works without a key and lists the public catalogue. `ggp_sync()` lists every file; only those your key may download (the API's `can_download`: you have an approved data
+agreement for it) are in `ggp_rows()` and downloaded. The others are named in a warning after `ggp_sync()`.
+Every file is downloaded through its checksum-pinned Every file is downloaded through its checksum-pinned
 link (`/api/v1/files/<id>/download?sha256=...`) and checked against that SHA-256, so a file that changed on the server
 fails instead of silently replacing your data. The key is never stored or logged; keep it out of scripts.
 

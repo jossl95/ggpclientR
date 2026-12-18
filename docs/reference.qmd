@@ -10,7 +10,7 @@ as `download: 5 done, 2 skipped, 0 failed`; its fields are `done`, `skipped` and
 
 | function | does |
 |---|---|
-| `ggp_client(data_dir = "data", api_key = NULL, concurrency = 4, project, round, wave, country, ids, all_versions = FALSE, force = FALSE)` | the client: catalogue, filters, API key (default: `GGP_API_KEY`) |
+| `ggp_client(data_dir = "data", api_key = NULL, concurrency = 4, project, round, wave, country, ids, all_versions = FALSE, force = FALSE)` | the client: catalogue, filters, API key (default: `GGP_API_KEY`, else a `.env` file in the working directory) |
 | `ggp_rows(p)` | the files the filters select, from the catalogue |
 | `ggp_sync(p, dump = NULL)` | index the API's catalogue; `done` is the number of datasets, `skipped` the files left out (`left_out`), `found` what was parsed |
 | `ggp_download(p, ext, metadata = FALSE, rows, root, async = FALSE)` | download, check the SHA-256, and unpack |

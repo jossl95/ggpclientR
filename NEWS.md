@@ -1,3 +1,15 @@
+# ggpclient (development version)
+
+* The API key is also read from a `.env` file (`GGP_API_KEY=...`) in the working directory when `GGP_API_KEY` is not
+  set.
+* Files the API marks `can_download: false` (no API key, or no approved data agreement) are left out of `ggp_rows()`
+  and the downloads, and named in a warning after `ggp_sync()`, instead of each failing with HTTP 401 or 403. The
+  catalogue gains `file.can_download`. A 403 says to request access on the portal.
+* Project, country and wave come from the API's `collection`, `country` and `wave` instead of the dataset id. The
+  Harmonized Histories and Additional Datasets are indexed as projects `HH` and `ADDITIONAL` (`download/raw/hh/part1`,
+  `download/raw/additional/nkps`); GGS-I countries without a code get the id's stand-in (`ggs-i/w1/country-10`). Their
+  folders change at the next `ggp_sync()` (files downloaded before stay where they are); other datasets keep theirs.
+
 # ggpclient 0.3.0
 
 * The catalogue and the downloads come from the GGP data API (`/api/v1`). `ggp_sync()` reads the file list in one

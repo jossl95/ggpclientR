@@ -16,6 +16,7 @@ SCHEMA <- c(
      dataset_id INTEGER NOT NULL REFERENCES dataset(id),
      label TEXT, size_mb REAL, url TEXT NOT NULL,
      sha256 TEXT,
+     can_download INTEGER,
      local_path TEXT,
      fetched TEXT,
      downloaded_at TEXT)"
@@ -26,8 +27,9 @@ db_connect <- function(path) {
   DBI::dbExecute(con, "PRAGMA busy_timeout = 10000") # background steps share the file: wait, do not fail
   for (s in SCHEMA) DBI::dbExecute(con, s)
   have <- DBI::dbGetQuery(con, "PRAGMA table_info(file)")$name
-  for (col in setdiff(c("fetched", "sha256"), have)) { # made by an older version
-    DBI::dbExecute(con, sprintf("ALTER TABLE file ADD COLUMN %s TEXT", col))
+  cols <- c(fetched = "TEXT", sha256 = "TEXT", can_download = "INTEGER")
+  for (col in setdiff(names(cols), have)) { # made by an older version
+    DBI::dbExecute(con, sprintf("ALTER TABLE file ADD COLUMN %s %s", col, cols[[col]]))
   }
   con
 }
@@ -37,7 +39,7 @@ now_utc <- function() format(Sys.time(), "%Y-%m-%dT%H:%M:%S+00:00", tz = "UTC")
 #' Insert or refresh a dataset (keeping its id) and its files (keeping local_path)
 #' @noRd
 db_upsert <- function(con, slug, d) {
-  p <- parse_slug(slug)
+  p <- describe(slug, d)
   version <- if (is.na(d$version)) p$version else d$version
   nm <- naming(p, slug, version)
   row <- list(
@@ -54,10 +56,12 @@ db_upsert <- function(con, slug, d) {
                  params = row)
   id <- DBI::dbGetQuery(con, "SELECT id FROM dataset WHERE slug = ?", params = list(slug))$id
   for (f in d$files) {
-    DBI::dbExecute(con, "INSERT INTO file(download_id, dataset_id, label, size_mb, url, sha256) VALUES(?,?,?,?,?,?)
-                         ON CONFLICT(download_id) DO UPDATE SET dataset_id=excluded.dataset_id,
-                         label=excluded.label, size_mb=excluded.size_mb, url=excluded.url, sha256=excluded.sha256",
-                   params = list(f$download_id, id, f$label, f$size_mb, f$url, f$sha256 %||% NA_character_))
+    DBI::dbExecute(con, "INSERT INTO file(download_id, dataset_id, label, size_mb, url, sha256, can_download)
+                         VALUES(?,?,?,?,?,?,?) ON CONFLICT(download_id) DO UPDATE SET dataset_id=excluded.dataset_id,
+                         label=excluded.label, size_mb=excluded.size_mb, url=excluded.url, sha256=excluded.sha256,
+                         can_download=excluded.can_download",
+                   params = list(f$download_id, id, f$label, f$size_mb, f$url, f$sha256 %||% NA_character_,
+                                 if (is.null(f$can_download)) NA_integer_ else as.integer(f$can_download)))
   }
   if (length(d$files)) { # a file replaced in the catalogue
     keep <- vapply(d$files, \(f) f$download_id, integer(1))
@@ -129,8 +133,10 @@ db_select <- function(con, project = NULL, round = NULL, wave = NULL, country = 
     args <- c(args, as.list(unlist(ranges)))
   }
   if (!all_versions) where <- c(where, "d.is_latest = 1")
-  if (downloadable) where <- c(where, "f.sha256 IS NOT NULL") # a checksum-pinned link from the API
-  sql <- paste("SELECT d.*, f.download_id, f.label, f.size_mb, f.url, f.sha256, f.local_path, f.fetched,",
+  if (downloadable) { # a checksum-pinned link from the API, that your key may download (unknown: synced by 0.3.0)
+    where <- c(where, "f.sha256 IS NOT NULL", "COALESCE(f.can_download, 1) = 1")
+  }
+  sql <- paste("SELECT d.*, f.download_id, f.label, f.size_mb, f.url, f.sha256, f.can_download, f.local_path, f.fetched,",
                "(SELECT COUNT(*) FROM file WHERE dataset_id = d.id) AS n_files",
                "FROM dataset d LEFT JOIN file f ON f.dataset_id = d.id")
   if (length(where)) sql <- paste(sql, "WHERE", paste(where, collapse = " AND "))
