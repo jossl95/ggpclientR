@@ -4,10 +4,29 @@
 \alias{ggp_stata}
 \title{Write the consolidated data as Stata files}
 \usage{
-ggp_stata(p, rows = NULL, concurrency = 1, async = FALSE)
+ggp_stata(
+  p,
+  project = NULL,
+  round = NULL,
+  wave = NULL,
+  country = NULL,
+  ids = NULL,
+  all_versions = FALSE,
+  rows = NULL,
+  concurrency = 1,
+  async = FALSE
+)
 }
 \arguments{
 \item{p}{A \code{\link[=ggp_client]{ggp_client()}}.}
+
+\item{project, round, wave, country}{Filters: one value, several, or \code{NULL} for all. Case does not matter:
+\code{project = "ggs"}, \code{round = 2} (or \code{"ii"}), \code{wave = "w1"} (or \code{1}), \code{country = c("nl", "at")}. A value that is
+not in the catalogue is an error.}
+
+\item{ids}{Catalogue numbers, as \code{"3-12,20"} or a vector.}
+
+\item{all_versions}{Also superseded versions (default: the latest only).}
 
 \item{rows}{Other rows than the client's.}
 

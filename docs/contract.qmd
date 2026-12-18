@@ -6,6 +6,9 @@ ggpclient and the Python package [ggp-client](https://jossl95.github.io/ggp_clie
 contract: a file written by one is read by the other. The contract is on
 [the Python site](https://jossl95.github.io/ggp_client/contract.html); in short:
 
+- the same client: making it syncs the catalogue (`auto_sync`), falling back to the catalogue on disk when the API
+  cannot be reached; the steps take the filters, which become the choice the next steps work on; before any choice
+  preprocess and consolidate work on the files already downloaded; a download needs a choice (or `all`);
 - the same catalogue (`catalogue.sqlite`, built from `GET /api/v1/files` by the same rules) and the same API key
   (`GGP_API_KEY`, or a `.env` file in the working directory), never written anywhere;
 - the same naming: project, country and wave from the API's `collection`, `country` and `wave`; a country without a

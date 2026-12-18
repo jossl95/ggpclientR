@@ -8,13 +8,8 @@ ggp_client(
   data_dir = "data",
   api_key = NULL,
   concurrency = 4,
-  project = NULL,
-  round = NULL,
-  wave = NULL,
-  country = NULL,
-  ids = NULL,
-  all_versions = FALSE,
-  force = FALSE
+  force = FALSE,
+  auto_sync = TRUE
 )
 }
 \arguments{
@@ -27,41 +22,36 @@ the GGP API only.}
 
 \item{concurrency}{How many downloads, and how many files processed, at a time.}
 
-\item{project, round, wave, country}{Filters: one value, several, or \code{NULL} for all. Case does not matter:
-\code{project = "ggs"}, \code{round = 2} (or \code{"ii"}), \code{wave = "w1"} (or \code{1}), \code{country = c("nl", "at")}. A value that is
-not in the catalogue is an error.}
-
-\item{ids}{Catalogue numbers, as \code{"3-12,20"} or a vector.}
-
-\item{all_versions}{Also superseded versions (default: the latest only).}
-
 \item{force}{Download and process again, overwriting files that already exist. By default existing files are never
 touched.}
+
+\item{auto_sync}{Sync the catalogue now (default). \code{FALSE} uses the catalogue on disk as it is.}
 }
 \value{
 A \code{ggp_client}.
 }
 \description{
-Holds the catalogue (\code{data_dir/catalogue.sqlite}), the rows your filters select, and your API key. Pass it
-to the steps with the pipe:
+Holds the catalogue (\code{data_dir/catalogue.sqlite}), the files you chose, and your API key. Making it syncs the
+catalogue from the API (\code{\link[=ggp_sync]{ggp_sync()}}); if the API cannot be reached the catalogue on disk is used, with a warning, and
+a key the API refuses is an error. The steps choose the files; pass the client to them with the pipe:
 }
 \details{
-\if{html}{\out{<div class="sourceCode r">}}\preformatted{p <- ggp_client(project = "ggs", round = 2)
-p |> ggp_sync()
-p |> ggp_download(ext = "dta")
-p |> ggp_preprocess()
+\if{html}{\out{<div class="sourceCode r">}}\preformatted{p <- ggp_client()
+p |> ggp_download(project = "ggs", round = 2, ext = "dta")
+p |> ggp_preprocess()   # the files ggp_download() chose
 p |> ggp_consolidate()
 }\if{html}{\out{</div>}}
 
-The client changes in place: \code{ggp_rows(p)} shows the rows as they are after the last step. Steps are logged to
+A step without filters works on the last choice; before any choice, \code{\link[=ggp_preprocess]{ggp_preprocess()}}, \code{\link[=ggp_consolidate]{ggp_consolidate()}} and
+\code{\link[=ggp_stata]{ggp_stata()}} work on everything already downloaded. The client changes in place: \code{ggp_rows(p)} shows the rows as
+they are after the last step. Steps are logged to
 \code{data_dir/ggpclient.log}; set \code{options(ggpclient.verbose = TRUE)} to see every line on screen too. Downloads go to
 \code{data_dir/download/raw}, FFS conversions and parquet files to \code{data_dir/download/processed}, stacked files to
 \code{data_dir/download/consolidated}; the catalogue and log stay in \code{data_dir}.
 }
 \examples{
 \dontrun{
-p <- ggp_client(project = "ggs", round = 2)
-p |> ggp_sync()
-nrow(ggp_rows(p))
+p <- ggp_client()
+nrow(ggp_rows(p, project = "ggs", round = 2))  # what a download of GGS-II would get
 }
 }

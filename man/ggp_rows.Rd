@@ -4,16 +4,35 @@
 \alias{ggp_rows}
 \title{The files a client works on}
 \usage{
-ggp_rows(p)
+ggp_rows(
+  p,
+  project = NULL,
+  round = NULL,
+  wave = NULL,
+  country = NULL,
+  ids = NULL,
+  all_versions = FALSE
+)
 }
 \arguments{
 \item{p}{A \code{\link[=ggp_client]{ggp_client()}}.}
+
+\item{project, round, wave, country}{Filters: one value, several, or \code{NULL} for all. Case does not matter:
+\code{project = "ggs"}, \code{round = 2} (or \code{"ii"}), \code{wave = "w1"} (or \code{1}), \code{country = c("nl", "at")}. A value that is
+not in the catalogue is an error.}
+
+\item{ids}{Catalogue numbers, as \code{"3-12,20"} or a vector.}
+
+\item{all_versions}{Also superseded versions (default: the latest only).}
 }
 \value{
-A data frame with one row per file that your key may download: its dataset (\code{slug}, \code{project}, \code{round},
-\code{series}, \code{wave}, \code{country}, \code{version}, ...), the file (\code{download_id}, \code{url}, \code{sha256}, \code{can_download}) and where
-it is on disk (\code{local_path}, \code{fetched}). Files that need an approved data agreement, or an API key, are left out.
-Read from the catalogue each time, so it is current after \code{\link[=ggp_download]{ggp_download()}} too, also when that ran in the background.
+A data frame with one row per file: those of the last choice that your key may download or that are
+downloaded already (files that need an approved data agreement, or an API key, are left out), or, before any
+choice, those already downloaded. With
+filters: the files your key may download that they select, without changing the choice. Each row holds its
+dataset (\code{slug}, \code{project}, \code{round}, \code{series}, \code{wave}, \code{country}, \code{version}, ...), the file (\code{download_id}, \code{url},
+\code{sha256}, \code{can_download}) and where it is on disk (\code{local_path}, \code{fetched}). Read from the catalogue each time, so
+it is current after \code{\link[=ggp_download]{ggp_download()}} too, also when that ran in the background.
 }
 \description{
 The files a client works on

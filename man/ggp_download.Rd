@@ -6,6 +6,13 @@
 \usage{
 ggp_download(
   p,
+  project = NULL,
+  round = NULL,
+  wave = NULL,
+  country = NULL,
+  ids = NULL,
+  all_versions = FALSE,
+  all = FALSE,
   ext = NULL,
   metadata = FALSE,
   rows = NULL,
@@ -15,6 +22,16 @@ ggp_download(
 }
 \arguments{
 \item{p}{A \code{\link[=ggp_client]{ggp_client()}}.}
+
+\item{project, round, wave, country}{Filters: one value, several, or \code{NULL} for all. Case does not matter:
+\code{project = "ggs"}, \code{round = 2} (or \code{"ii"}), \code{wave = "w1"} (or \code{1}), \code{country = c("nl", "at")}. A value that is
+not in the catalogue is an error.}
+
+\item{ids}{Catalogue numbers, as \code{"3-12,20"} or a vector.}
+
+\item{all_versions}{Also superseded versions (default: the latest only).}
+
+\item{all}{Every file your key may download, instead of filters.}
 
 \item{ext}{The datafile type(s) to keep: \code{"dta"}, \code{"sav"}, \code{"csv"}, several, or \code{NULL} for all three.}
 
@@ -30,8 +47,8 @@ downloads of one round while another is processed.}
 A \code{ggp_result} (done, skipped, failed).
 }
 \description{
-Downloads the files of the client's rows (\code{rows}, default \code{ggp_rows(p)}) with your API key, checks each against its
-SHA-256, and unpacks them under \code{root} (default
+Downloads the files you choose with the filters with your API key, checks each against its SHA-256, and unpacks
+them under \code{root} (default
 \code{data_dir/download/raw}). A file that was already unpacked for these options is skipped; asking for more later
 (another \code{ext}, or \code{metadata}) downloads it again and adds the missing files to the folder. Files that already
 exist are never overwritten, unless the client was made with \code{force = TRUE}.
@@ -40,9 +57,13 @@ exist are never overwritten, unless the client was made with \code{force = TRUE}
 FFS: the \code{.dat}, \code{.sps} and \code{.tbl} files are kept under \code{root} as \verb{ffs/<cc>/<stem>.dat} etc., and the data is
 converted, with variable and value labels, to \verb{data_dir/download/processed/ffs/<cc>/converted_data.<ext>}: dta
 and/or sav as \code{ext} names them, else dta.
+
+The filters become the client's choice, which the steps after it work on. Without filters the last choice is
+downloaded; without a last choice that is an error: choose, or pass \code{all = TRUE}. Files your key may not download
+are left out, with a warning.
 }
 \examples{
 \dontrun{
-p |> ggp_download(ext = "dta")
+p |> ggp_download(project = "ggs", round = 2, ext = "dta")
 }
 }

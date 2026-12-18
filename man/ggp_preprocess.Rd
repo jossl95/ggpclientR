@@ -4,10 +4,28 @@
 \alias{ggp_preprocess}
 \title{Save the downloaded data as parquet}
 \usage{
-ggp_preprocess(p, rows = NULL, async = FALSE)
+ggp_preprocess(
+  p,
+  project = NULL,
+  round = NULL,
+  wave = NULL,
+  country = NULL,
+  ids = NULL,
+  all_versions = FALSE,
+  rows = NULL,
+  async = FALSE
+)
 }
 \arguments{
 \item{p}{A \code{\link[=ggp_client]{ggp_client()}}.}
+
+\item{project, round, wave, country}{Filters: one value, several, or \code{NULL} for all. Case does not matter:
+\code{project = "ggs"}, \code{round = 2} (or \code{"ii"}), \code{wave = "w1"} (or \code{1}), \code{country = c("nl", "at")}. A value that is
+not in the catalogue is an error.}
+
+\item{ids}{Catalogue numbers, as \code{"3-12,20"} or a vector.}
+
+\item{all_versions}{Also superseded versions (default: the latest only).}
 
 \item{rows}{Other rows than the client's.}
 
@@ -19,7 +37,7 @@ downloads of one round while another is processed.}
 A \code{ggp_result}.
 }
 \description{
-Saves the downloaded datafiles of the client's rows (\code{rows}, default \code{ggp_rows(p)}) as parquet in
+Saves the downloaded datafiles you choose (default: the client's rows, see \code{\link[=ggp_client]{ggp_client()}}) as parquet in
 \code{data_dir/download/processed}, one file per datafile at the same path as in \code{download/raw}, \code{concurrency} at a
 time (forked workers; one worker on Windows). Next to each parquet of a Stata or SPSS file goes a \code{.meta.json} with
 its variable and value labels. The columns \code{ggp_project}, \code{ggp_round}, \code{ggp_series}, \code{ggp_wave}, \code{ggp_country},

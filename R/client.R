@@ -4,9 +4,9 @@
 utils::globalVariables(c("run", "a")) # the names inside the mirai expression
 
 # what the background process runs: the same client, rebuilt from its settings (a connection cannot be sent)
-async_run <- function(dir, api_key, concurrency, force, filters, fn, args, base) {
+async_run <- function(dir, api_key, concurrency, force, fn, args, base) {
   options(ggpclient.base = base)
-  q <- do.call(ggpclient::ggp_client, c(list(dir, api_key = api_key, concurrency = concurrency, force = force), filters)) # nolint: line_length_linter.
+  q <- ggpclient::ggp_client(dir, api_key = api_key, concurrency = concurrency, force = force, auto_sync = FALSE)
   do.call(getExportedValue("ggpclient", fn), c(list(q), args))
 }
 
@@ -17,24 +17,26 @@ async_step <- function(p, fn, args) {
     cli::cli_abort("{.code async = TRUE} needs the mirai package", class = "ggp_error")
   }
   mirai::mirai(do.call(run, a), run = async_run,
-               a = list(dir = p$dir, api_key = p$api_key(), concurrency = p$concurrency, force = p$force, filters = p$filters, fn = fn,
-                        args = args, base = ggp_base()))
+               a = list(dir = p$dir, api_key = p$api_key(), concurrency = p$concurrency, force = p$force, fn = fn,
+                        args = args, base = ggp_base())) # the rows are chosen here and sent along: no second sync
 }
 
 #' A client for the GGP data API
 #'
-#' Holds the catalogue (`data_dir/catalogue.sqlite`), the rows your filters select, and your API key. Pass it
-#' to the steps with the pipe:
+#' Holds the catalogue (`data_dir/catalogue.sqlite`), the files you chose, and your API key. Making it syncs the
+#' catalogue from the API ([ggp_sync()]); if the API cannot be reached the catalogue on disk is used, with a warning, and
+#' a key the API refuses is an error. The steps choose the files; pass the client to them with the pipe:
 #'
 #' ```r
-#' p <- ggp_client(project = "ggs", round = 2)
-#' p |> ggp_sync()
-#' p |> ggp_download(ext = "dta")
-#' p |> ggp_preprocess()
+#' p <- ggp_client()
+#' p |> ggp_download(project = "ggs", round = 2, ext = "dta")
+#' p |> ggp_preprocess()   # the files ggp_download() chose
 #' p |> ggp_consolidate()
 #' ```
 #'
-#' The client changes in place: `ggp_rows(p)` shows the rows as they are after the last step. Steps are logged to
+#' A step without filters works on the last choice; before any choice, [ggp_preprocess()], [ggp_consolidate()] and
+#' [ggp_stata()] work on everything already downloaded. The client changes in place: `ggp_rows(p)` shows the rows as
+#' they are after the last step. Steps are logged to
 #' `data_dir/ggpclient.log`; set `options(ggpclient.verbose = TRUE)` to see every line on screen too. Downloads go to
 #' `data_dir/download/raw`, FFS conversions and parquet files to `data_dir/download/processed`, stacked files to
 #' `data_dir/download/consolidated`; the catalogue and log stay in `data_dir`.
@@ -45,23 +47,17 @@ async_step <- function(p, fn, args) {
 #'   Without a key, [ggp_sync()] lists the public catalogue and only its open files can be downloaded. It works like a password: it is never logged, stored or shown, and is sent to
 #'   the GGP API only.
 #' @param concurrency How many downloads, and how many files processed, at a time.
-#' @param project,round,wave,country Filters: one value, several, or `NULL` for all. Case does not matter:
-#'   `project = "ggs"`, `round = 2` (or `"ii"`), `wave = "w1"` (or `1`), `country = c("nl", "at")`. A value that is
-#'   not in the catalogue is an error.
-#' @param ids Catalogue numbers, as `"3-12,20"` or a vector.
-#' @param all_versions Also superseded versions (default: the latest only).
 #' @param force Download and process again, overwriting files that already exist. By default existing files are never
 #'   touched.
+#' @param auto_sync Sync the catalogue now (default). `FALSE` uses the catalogue on disk as it is.
 #' @return A `ggp_client`.
 #' @examples
 #' \dontrun{
-#' p <- ggp_client(project = "ggs", round = 2)
-#' p |> ggp_sync()
-#' nrow(ggp_rows(p))
+#' p <- ggp_client()
+#' nrow(ggp_rows(p, project = "ggs", round = 2))  # what a download of GGS-II would get
 #' }
 #' @export
-ggp_client <- function(data_dir = "data", api_key = NULL, concurrency = 4, project = NULL, round = NULL,
-                       wave = NULL, country = NULL, ids = NULL, all_versions = FALSE, force = FALSE) {
+ggp_client <- function(data_dir = "data", api_key = NULL, concurrency = 4, force = FALSE, auto_sync = TRUE) {
   if (concurrency < 1) {
     cli::cli_abort("{.arg concurrency} must be 1 or more", class = "ggp_error") # 0 would wait forever
   }
@@ -80,12 +76,17 @@ ggp_client <- function(data_dir = "data", api_key = NULL, concurrency = 4, proje
   })
   p$concurrency <- concurrency
   p$force <- force
-  p$filters <- list(project = project, round = round, wave = wave, country = country, ids = ids,
-                    all_versions = all_versions)
+  p$filters <- NULL # the last choice of files, as arguments of db_select; NULL: none yet
   p$con <- db_connect(file.path(data_dir, "catalogue.sqlite"))
   p$log <- file.path(data_dir, "ggpclient.log")
   reg.finalizer(p, \(e) try(DBI::dbDisconnect(e$con), silent = TRUE), onexit = TRUE)
   class(p) <- "ggp_client"
+  if (auto_sync) {
+    tryCatch(ggp_sync(p), error = \(e) {
+      if (inherits(e, "ggp_api_key_error") || !nrow(db_select(p$con, all_versions = TRUE))) stop(e)
+      ggp_log(p$log, "warning", "sync failed, using the catalogue on disk: %s", conditionMessage(e))
+    })
+  }
   refresh(p)
   p
 }
@@ -112,31 +113,85 @@ key_from_env_file <- function(path = ".env") {
 
 #' @export
 print.ggp_client <- function(x, ...) {
-  f <- Filter(Negate(is.null), x$filters[c("project", "round", "wave", "country", "ids")])
-  cat(sprintf("<ggp_client> %s: %d files%s\n", x$dir, nrow(ggp_rows(x)),
-              if (length(f)) paste0(" (", paste(names(f), vapply(f, paste, "", collapse = ","), sep = " ", collapse = ", "), ")") else ""))
+  f <- Filter(length, x$filters[c("project", "round", "wave", "country", "ids")])
+  what <- if (is.null(x$filters)) " downloaded" else if (!length(f)) " (all)" else
+    paste0(" (", paste(names(f), vapply(f, paste, "", collapse = ","), sep = " ", collapse = ", "), ")")
+  cat(sprintf("<ggp_client> %s: %d files%s\n", x$dir, nrow(ggp_rows(x)), what))
   invisible(x)
 }
 
-# the downloadable rows that match the client's filters
+# the rows of the last choice that your key may download or that are downloaded already; before any choice, those
+# already downloaded
 refresh <- function(p) {
-  p$rows <- do.call(db_select, c(list(p$con), p$filters, list(downloadable = TRUE)))
+  if (is.null(p$filters)) {
+    r <- db_select(p$con, all_versions = TRUE)
+    keep <- !is.na(r$local_path)
+  } else {
+    r <- do.call(db_select, c(list(p$con), p$filters))
+    keep <- !is.na(r$local_path) | (!is.na(r$sha256) & (is.na(r$can_download) | r$can_download != 0L))
+  }
+  r <- r[keep, , drop = FALSE]
+  rownames(r) <- NULL
+  p$rows <- r
   invisible(p)
+}
+
+# whether filters choose anything: a project, round, wave, country or ids (all_versions alone does not)
+chosen <- function(f) any(lengths(f[c("project", "round", "wave", "country", "ids")]) > 0)
+
+# the rows of a step: `rows` if given; else filters f (or everything) become the client's choice, without either the
+# last choice stays. Checks the values; a download needs a choice (`required`).
+step_rows <- function(p, rows, f, everything = FALSE, required = FALSE) {
+  if (!is.null(rows)) {
+    return(rows)
+  }
+  f <- Filter(Negate(is.null), f)
+  if (chosen(f) || everything) {
+    do.call(db_select, c(list(p$con), f)) # an error for a value that is not in the catalogue
+    p$filters <- if (chosen(f)) f else list(all_versions = isTRUE(f$all_versions))
+    if (required) warn_blocked(p)
+  } else if (required && is.null(p$filters)) {
+    cli::cli_abort(paste("choose what to download: {.arg project}, {.arg round}, {.arg wave}, {.arg country} or",
+                         "{.arg ids}, or {.code all = TRUE}"), class = "ggp_error", call = NULL)
+  }
+  if (required) do.call(db_select, c(list(p$con), p$filters, list(downloadable = TRUE))) else refresh(p)$rows
+}
+
+# a warning that names the chosen datasets your key may not download
+warn_blocked <- function(p) {
+  all <- do.call(db_select, c(list(p$con), p$filters))
+  blocked <- unique(all$slug[!is.na(all$sha256) & !is.na(all$can_download) & all$can_download == 0L]) # catalogue order
+  if (length(blocked)) {
+    ggp_log(p$log, "warning", "%d of the datasets you chose are left out of downloads, %s: %s%s",
+            length(blocked), if (is.na(p$api_key())) "they need your personal API key (GGP_API_KEY)" else
+              "they need an approved data agreement", paste(utils::head(blocked, 10), collapse = ", "),
+            if (length(blocked) > 10) sprintf(" and %d more", length(blocked) - 10L) else "")
+  }
 }
 
 #' The files a client works on
 #'
 #' @param p A [ggp_client()].
-#' @return A data frame with one row per file that your key may download: its dataset (`slug`, `project`, `round`,
-#'   `series`, `wave`, `country`, `version`, ...), the file (`download_id`, `url`, `sha256`, `can_download`) and where
-#'   it is on disk (`local_path`, `fetched`). Files that need an approved data agreement, or an API key, are left out.
-#'   Read from the catalogue each time, so it is current after [ggp_download()] too, also when that ran in the background.
+#' @inheritParams ggp_download
+#' @return A data frame with one row per file: those of the last choice that your key may download or that are
+#'   downloaded already (files that need an approved data agreement, or an API key, are left out), or, before any
+#'   choice, those already downloaded. With
+#'   filters: the files your key may download that they select, without changing the choice. Each row holds its
+#'   dataset (`slug`, `project`, `round`, `series`, `wave`, `country`, `version`, ...), the file (`download_id`, `url`,
+#'   `sha256`, `can_download`) and where it is on disk (`local_path`, `fetched`). Read from the catalogue each time, so
+#'   it is current after [ggp_download()] too, also when that ran in the background.
 #' @export
-ggp_rows <- function(p) refresh(p)$rows # a background step may have changed the catalogue
+ggp_rows <- function(p, project = NULL, round = NULL, wave = NULL, country = NULL, ids = NULL, all_versions = FALSE) {
+  f <- list(project = project, round = round, wave = wave, country = country, ids = ids, all_versions = all_versions)
+  if (chosen(f)) {
+    return(do.call(db_select, c(list(p$con), f, list(downloadable = TRUE))))
+  }
+  refresh(p)$rows # a background step may have changed the catalogue
+}
 
 api_request <- function(p, path) {
   req <- httr2::request(paste0(ggp_base(), path)) |>
-    httr2::req_user_agent("ggpclient/0.3") |>
+    httr2::req_user_agent("ggpclient/0.4") |>
     httr2::req_timeout(60) |>
     httr2::req_error(is_error = \(resp) FALSE) # statuses are handled here
   if (!is.na(p$api_key())) req <- httr2::req_auth_bearer_token(req, p$api_key())
@@ -199,14 +254,6 @@ ggp_sync <- function(p, dump = NULL) {
   ggp_log(p$log, "info", "sync: indexed %d datasets (%d files), %d files left out%s", length(found),
           sum(vapply(found, \(d) length(d$files), integer(1))), length(x$skipped),
           if (is.na(p$api_key())) "; no API key: public catalogue only" else "")
-  all <- do.call(db_select, c(list(p$con), p$filters))
-  blocked <- unique(all$slug[!is.na(all$sha256) & !is.na(all$can_download) & all$can_download == 0L]) # catalogue order
-  if (length(blocked)) {
-    ggp_log(p$log, "warning", "sync: %d of the datasets you selected are left out of downloads, %s: %s%s",
-            length(blocked), if (is.na(p$api_key())) "they need your personal API key (GGP_API_KEY)" else
-              "they need an approved data agreement", paste(utils::head(blocked, 10), collapse = ", "),
-            if (length(blocked) > 10) sprintf(" and %d more", length(blocked) - 10L) else "")
-  }
   new_result("sync", length(found), length(x$skipped), found = found,
              left_out = failures(names(x$skipped), unlist(x$skipped, use.names = FALSE)))
 }
@@ -238,7 +285,7 @@ download_one <- function(j) {
   problem <- NULL
   for (attempt in 1:3) {
     req <- httr2::request(j$url) |>
-      httr2::req_user_agent("ggpclient/0.3") |>
+      httr2::req_user_agent("ggpclient/0.4") |>
       httr2::req_retry(max_tries = 5, retry_on_failure = TRUE, backoff = \(i) j$wait * 2^(i - 1),
                        is_transient = \(r) httr2::resp_status(r) == 429 || httr2::resp_status(r) >= 500) |>
       httr2::req_error(is_error = \(r) FALSE)
@@ -299,8 +346,8 @@ pinned_link <- function(url) {
 
 #' Download the files
 #'
-#' Downloads the files of the client's rows (`rows`, default `ggp_rows(p)`) with your API key, checks each against its
-#' SHA-256, and unpacks them under `root` (default
+#' Downloads the files you choose with the filters with your API key, checks each against its SHA-256, and unpacks
+#' them under `root` (default
 #' `data_dir/download/raw`). A file that was already unpacked for these options is skipped; asking for more later
 #' (another `ext`, or `metadata`) downloads it again and adds the missing files to the folder. Files that already
 #' exist are never overwritten, unless the client was made with `force = TRUE`.
@@ -309,7 +356,17 @@ pinned_link <- function(url) {
 #' converted, with variable and value labels, to `data_dir/download/processed/ffs/<cc>/converted_data.<ext>`: dta
 #' and/or sav as `ext` names them, else dta.
 #'
+#' The filters become the client's choice, which the steps after it work on. Without filters the last choice is
+#' downloaded; without a last choice that is an error: choose, or pass `all = TRUE`. Files your key may not download
+#' are left out, with a warning.
+#'
 #' @param p A [ggp_client()].
+#' @param project,round,wave,country Filters: one value, several, or `NULL` for all. Case does not matter:
+#'   `project = "ggs"`, `round = 2` (or `"ii"`), `wave = "w1"` (or `1`), `country = c("nl", "at")`. A value that is
+#'   not in the catalogue is an error.
+#' @param ids Catalogue numbers, as `"3-12,20"` or a vector.
+#' @param all_versions Also superseded versions (default: the latest only).
+#' @param all Every file your key may download, instead of filters.
 #' @param ext The datafile type(s) to keep: `"dta"`, `"sav"`, `"csv"`, several, or `NULL` for all three.
 #' @param metadata Also keep the non-data files (documentation, codebooks) from the archives.
 #' @param rows,root Other rows than the client's, another folder.
@@ -319,12 +376,15 @@ pinned_link <- function(url) {
 #' @return A `ggp_result` (done, skipped, failed).
 #' @examples
 #' \dontrun{
-#' p |> ggp_download(ext = "dta")
+#' p |> ggp_download(project = "ggs", round = 2, ext = "dta")
 #' }
 #' @export
-ggp_download <- function(p, ext = NULL, metadata = FALSE, rows = NULL, root = NULL, async = FALSE) {
+ggp_download <- function(p, project = NULL, round = NULL, wave = NULL, country = NULL, ids = NULL,
+                         all_versions = FALSE, all = FALSE, ext = NULL, metadata = FALSE, rows = NULL, root = NULL,
+                         async = FALSE) {
+  rows <- step_rows(p, rows, list(project = project, round = round, wave = wave, country = country, ids = ids,
+                                  all_versions = all_versions), everything = all, required = TRUE)
   if (async) return(async_step(p, "ggp_download", list(ext = ext, metadata = metadata, rows = rows, root = root)))
-  rows <- rows %||% p$rows
   root <- root %||% p$downloads
   want <- norm_ext(ext)
   convert <- sort(intersect(want, c("dta", "sav")))  # FFS: labelled types only
@@ -390,7 +450,7 @@ ggp_download <- function(p, ext = NULL, metadata = FALSE, rows = NULL, root = NU
 
 #' Save the downloaded data as parquet
 #'
-#' Saves the downloaded datafiles of the client's rows (`rows`, default `ggp_rows(p)`) as parquet in
+#' Saves the downloaded datafiles you choose (default: the client's rows, see [ggp_client()]) as parquet in
 #' `data_dir/download/processed`, one file per datafile at the same path as in `download/raw`, `concurrency` at a
 #' time (forked workers; one worker on Windows). Next to each parquet of a Stata or SPSS file goes a `.meta.json` with
 #' its variable and value labels. The columns `ggp_project`, `ggp_round`, `ggp_series`, `ggp_wave`, `ggp_country`,
@@ -398,20 +458,24 @@ ggp_download <- function(p, ext = NULL, metadata = FALSE, rows = NULL, root = NU
 #' `force = TRUE`.
 #'
 #' @param p A [ggp_client()].
+#' @inheritParams ggp_download
 #' @param rows Other rows than the client's.
 #' @param async Run in a background R process (needs the mirai package) and return a mirai at once; `m[]` waits for
 #'   the result. A step that fails returns an error value (`mirai::is_error_value()`), not a result. Several steps can run at the same time, for example
 #'   downloads of one round while another is processed.
 #' @return A `ggp_result`.
 #' @export
-ggp_preprocess <- function(p, rows = NULL, async = FALSE) {
+ggp_preprocess <- function(p, project = NULL, round = NULL, wave = NULL, country = NULL, ids = NULL,
+                           all_versions = FALSE, rows = NULL, async = FALSE) {
+  rows <- step_rows(p, rows, list(project = project, round = round, wave = wave, country = country, ids = ids,
+                                  all_versions = all_versions))
   if (async) return(async_step(p, "ggp_preprocess", list(rows = rows)))
-  preprocess_rows(rows %||% p$rows, p$downloads, p$processed, p$force, p$concurrency, p$log)
+  preprocess_rows(rows, p$downloads, p$processed, p$force, p$concurrency, p$log)
 }
 
 #' Stack the countries of each round and wave
 #'
-#' Stacks the preprocessed files of the client's rows per series and wave into
+#' Stacks the preprocessed files you choose (default: the client's rows, see [ggp_client()]) per series and wave into
 #' `data_dir/download/consolidated/<series>_<wave>.parquet` (for example `ggs-ii_w1.parquet`), with the harmonized
 #' labels in `<series>_<wave>.meta.json`. Columns are matched by name; a column a country lacks is `NA` there, and
 #' a column with different types gets the type that holds both. Variables named after one country (such as
@@ -425,15 +489,19 @@ ggp_preprocess <- function(p, rows = NULL, async = FALSE) {
 #' One group is held in memory at a time: GGS-II wave 1 (185,660 rows, 4,001 columns) needs about 6 GB.
 #'
 #' @param p A [ggp_client()].
+#' @inheritParams ggp_download
 #' @param rows Other rows than the client's.
 #' @param async Run in a background R process (needs the mirai package) and return a mirai at once; `m[]` waits for
 #'   the result. A step that fails returns an error value (`mirai::is_error_value()`), not a result. Several steps can run at the same time, for example
 #'   downloads of one round while another is processed.
 #' @return A `ggp_result`.
 #' @export
-ggp_consolidate <- function(p, rows = NULL, async = FALSE) {
+ggp_consolidate <- function(p, project = NULL, round = NULL, wave = NULL, country = NULL, ids = NULL,
+                            all_versions = FALSE, rows = NULL, async = FALSE) {
+  rows <- step_rows(p, rows, list(project = project, round = round, wave = wave, country = country, ids = ids,
+                                  all_versions = all_versions))
   if (async) return(async_step(p, "ggp_consolidate", list(rows = rows)))
-  consolidate_rows(rows %||% p$rows, p$downloads, p$processed, p$consolidated, p$force, p$log)
+  consolidate_rows(rows, p$downloads, p$processed, p$consolidated, p$force, p$log)
 }
 
 #' Write the consolidated data as Stata files
@@ -444,6 +512,7 @@ ggp_consolidate <- function(p, rows = NULL, async = FALSE) {
 #' keep `concurrency` at 1 for the large waves (two at once can need 20 GB).
 #'
 #' @param p A [ggp_client()].
+#' @inheritParams ggp_download
 #' @param rows Other rows than the client's.
 #' @param concurrency Files at a time (default 1).
 #' @param async Run in a background R process (needs the mirai package) and return a mirai at once; `m[]` waits for
@@ -451,9 +520,12 @@ ggp_consolidate <- function(p, rows = NULL, async = FALSE) {
 #'   downloads of one round while another is processed.
 #' @return A `ggp_result`.
 #' @export
-ggp_stata <- function(p, rows = NULL, concurrency = 1, async = FALSE) {
+ggp_stata <- function(p, project = NULL, round = NULL, wave = NULL, country = NULL, ids = NULL,
+                      all_versions = FALSE, rows = NULL, concurrency = 1, async = FALSE) {
+  rows <- step_rows(p, rows, list(project = project, round = round, wave = wave, country = country, ids = ids,
+                                  all_versions = all_versions))
   if (async) return(async_step(p, "ggp_stata", list(rows = rows, concurrency = concurrency)))
-  names <- names(consolidation_groups(rows %||% p$rows, p$downloads, p$processed))
+  names <- names(consolidation_groups(rows, p$downloads, p$processed))
   files <- file.path(p$consolidated, paste0(names, ".parquet"))
   stata_files(files[file.exists(files)], p$force, concurrency, p$log)
 }

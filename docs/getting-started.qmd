@@ -27,31 +27,33 @@ GGP_API_KEY=...
 `ggp_client()` reads it from there, else from a `.env` file (`GGP_API_KEY=...`) in the working directory;
 `ggp_client(api_key = ...)` overrides both. Without a key, `ggp_sync()` still lists the public catalogue. `ggp_sync()` lists every file; only those your key may download (the API's `can_download`: you have an approved data
 agreement for it) are in `ggp_rows()` and downloaded. The others are named in a warning after `ggp_sync()`.
-A key the API does not accept stops `ggp_sync()` with an error of class `ggp_api_key_error`.
+A key the API does not accept stops `ggp_client()` (which syncs) with an error of class `ggp_api_key_error`.
 
 ::: {.callout-warning}
 The API key works like a password. Keep it out of scripts and repositories: `~/.Renviron` is the place for it.
 ggpclient never writes it to its log or catalogue, and sends it to the GGP API only.
 :::
 
-## Index the catalogue
+## The catalogue
 
 ```r
-p <- ggp_client()
-p |> ggp_sync()                         # all datasets into data/catalogue.sqlite
-ggp_rows(p)                             # one row per file
+p <- ggp_client()                       # syncs: all datasets into data/catalogue.sqlite
+ggp_rows(p, project = "ggs")            # one row per file
 ```
 
-`ggp_sync()` reads the API's file list (`/api/v1/files`) in one request: every release of every dataset, with its
+Making the client calls `ggp_sync()`, which reads the API's file list (`/api/v1/files`) in one request: every release of every dataset, with its
 checksum-pinned download link. The newest release of a dataset is the dataset itself (`ggs2-at-wave1`), older ones get
 their version (`ggs2-at-wave1-v1-0`). Files the API lists without a download link (awaiting verification) are left out,
-with a warning. Each row of `ggp_rows(p)` has the file's `url` and `sha256`: save them with your analysis to pin exactly
-the file you used.
+with a warning. If the API cannot be reached, the catalogue on disk is used, with a warning;
+`ggp_client(auto_sync = FALSE)` does not try, for work on files you already have. Run `p |> ggp_sync()` to refresh it
+later. Each row of `ggp_rows(p)` has the file's `url` and `sha256`: save them with your analysis to pin exactly the file
+you used.
 
 ## Filters
 
-The filters go into `ggp_client()` and apply to every step. Each takes one value, several, or nothing (all). Case does
-not matter, and a value that is not in the catalogue is an error, not an empty result.
+The filters are arguments of the steps: `ggp_download()`, `ggp_preprocess()`, `ggp_consolidate()` and `ggp_stata()`.
+Each takes one value, several, or nothing (all). Case does not matter, and a value that is not in the catalogue is an
+error, not an empty result.
 
 | filter | values |
 |---|---|
@@ -63,14 +65,18 @@ not matter, and a value that is not in the catalogue is an error, not an empty r
 | `all_versions` | `TRUE` also gives superseded versions (default: the latest only) |
 
 ```r
-p <- ggp_client(project = "ggs", round = 2, country = c("nl", "at"))
-ggp_rows(p)      # look first: this is what the steps will work on
+ggp_rows(p, project = "ggs", round = 2, country = c("nl", "at"))  # look first, without choosing
 ```
+
+A step with filters makes them the client's choice; a step without filters works on the last choice, so
+`ggp_preprocess()` after `ggp_download(project = "ggs", round = 2)` works on GGS-II, and `ggp_rows(p)` shows that
+choice. Before any choice, `ggp_preprocess()`, `ggp_consolidate()` and `ggp_stata()` work on everything already
+downloaded, and `ggp_download()` is an error: choose, or pass `all = TRUE` for every file your key may download.
 
 ## Download
 
 ```r
-p |> ggp_download(ext = "dta")          # done, skipped, failed
+p |> ggp_download(project = "ggs", round = 2, country = c("nl", "at"), ext = "dta")  # done, skipped, failed
 ```
 
 `ext` is the datafile type(s) to keep: `"dta"`, `"sav"`, `"rds"`, `"csv"`, several, or none for dta, sav and csv.

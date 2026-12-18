@@ -124,9 +124,8 @@ test_that("the GGS pipeline: download, preprocess, consolidate, Stata", {
   unlink(dta)
   data <- file.path(d, "data")
   run <- function() {
-    p <- ggp_client(data, KEY, project = "ggs")
-    ggp_sync(p)
-    list(download = ggp_download(p, ext = "dta"), preprocess = ggp_preprocess(p), consolidate = ggp_consolidate(p),
+    p <- ggp_client(data, KEY)  # syncs
+    list(download = ggp_download(p, project = "ggs", ext = "dta"), preprocess = ggp_preprocess(p), consolidate = ggp_consolidate(p),
          stata = ggp_stata(p))
   }
   steps <- suppressMessages(run())
@@ -151,7 +150,7 @@ test_that("the GGS pipeline: download, preprocess, consolidate, Stata", {
 
 test_that("steps can run in the background", {
   skip_if_not_installed("mirai")
-  skip_if_not(requireNamespace("ggpclient", quietly = TRUE) && "async" %in% names(formals(ggpclient::ggp_preprocess)),
+  skip_if_not(requireNamespace("ggpclient", quietly = TRUE) && "auto_sync" %in% names(formals(ggpclient::ggp_client)),
               "the installed ggpclient is not this version")
   d <- withr::local_tempdir()
   labelled_dta(file.path(d, "download/raw/ggs-ii/w1/at/ggs2_w1_at_v1.1/a.dta"), data.frame(age = c(30, 40)))
@@ -159,8 +158,8 @@ test_that("steps can run in the background", {
   db_upsert(con, "ggs2-at-wave1", parse_files(api_files())$found[["ggs2-at-wave1"]])
   db_mark_downloaded(con, 95L, "ggs-ii/w1/at/ggs2_w1_at_v1.1", "dta")
   DBI::dbDisconnect(con)
-  p <- ggp_client(d, project = "ggs")
-  m <- ggp_preprocess(p, async = TRUE)  # returns at once
+  p <- ggp_client(d, auto_sync = FALSE)
+  m <- ggp_preprocess(p, async = TRUE)  # returns at once; nothing chosen: what is downloaded
   expect_true(inherits(m, "mirai"))
   r <- m[]
   expect_s3_class(r, "ggp_result")
@@ -172,9 +171,9 @@ test_that("steps can run in the background", {
 
 test_that("a background step that fails returns an error value", {
   skip_if_not_installed("mirai")
-  skip_if_not(requireNamespace("ggpclient", quietly = TRUE) && "async" %in% names(formals(ggpclient::ggp_preprocess)),
+  skip_if_not(requireNamespace("ggpclient", quietly = TRUE) && "auto_sync" %in% names(formals(ggpclient::ggp_client)),
               "the installed ggpclient is not this version")
-  p <- ggp_client(withr::local_tempdir())
+  p <- ggp_client(withr::local_tempdir(), auto_sync = FALSE)
   p$dir <- "/proc/no/such/dir"  # the background process cannot create it
   expect_true(mirai::is_error_value(ggp_preprocess(p, async = TRUE)[]))
 })

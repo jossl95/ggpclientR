@@ -8,16 +8,16 @@ with its labels.
 ```r
 library(ggpclient)
 
-p <- ggp_client(project = "ggs", round = 2)   # data_dir defaults to "data"
+p <- ggp_client()                             # syncs; data_dir defaults to "data"
 
-p |> ggp_sync()                               # needs GGP_API_KEY set, see Getting started
-nrow(ggp_rows(p)) |> cat("files\n")
-p |> ggp_download(ext = "dta")                # done, skipped, failed
-p |> ggp_preprocess()
+nrow(ggp_rows(p, project = "ggs", round = 2)) |> cat("files\n")
+p |> ggp_download(project = "ggs", round = 2, ext = "dta")  # needs GGP_API_KEY, see Getting started
+p |> ggp_preprocess()                         # the files ggp_download() chose
 p |> ggp_consolidate()
 ```
 
-The filters are the arguments of `ggp_client()`; `ggp_rows(p)` holds the selected files. The steps run concurrently:
+The filters are arguments of the steps; the steps after `ggp_download()` work on its choice, `ggp_rows(p)`. The steps
+run concurrently:
 downloads several at a time (each unpacked as soon as it arrives), preprocessing in background processes, consolidation
 as one streaming run.
 

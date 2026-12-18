@@ -24,12 +24,11 @@ its SHA-256.
 ```{r}
 library(ggpclient)
 
-p <- ggp_client(project = "ggs", round = 2) # data_dir defaults to "data"
+p <- ggp_client()              # syncs the API's catalogue; data_dir defaults to "data"
 
-p |> ggp_sync()                # index the API's catalogue
-ggp_rows(p)                    # one row per file
-p |> ggp_download(ext = "dta") # done, skipped, failed
-p |> ggp_preprocess()          # each file to parquet + meta.json
+ggp_rows(p, project = "ggs", round = 2)                    # one row per file
+p |> ggp_download(project = "ggs", round = 2, ext = "dta") # done, skipped, failed
+p |> ggp_preprocess()          # the files ggp_download() chose: each to parquet + meta.json
 p |> ggp_consolidate()         # one parquet per wave, all countries stacked
 p |> ggp_stata()               # the same as labelled Stata files
 ```

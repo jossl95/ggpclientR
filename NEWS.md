@@ -1,4 +1,14 @@
-# ggpclient (development version)
+# ggpclient 0.4.0
+
+* `ggp_client()` syncs the catalogue when it is made (`auto_sync = FALSE`: not). If the API cannot be reached, the
+  catalogue on disk is used, with a warning; a key the API refuses is an error. `ggp_sync()` refreshes it later.
+* The filters (`project`, `round`, `wave`, `country`, `ids`, `all_versions`) moved from `ggp_client()` to the steps:
+  `p |> ggp_download(project = "ggs", round = 2, ext = "dta")`. Filters become the client's choice, which the next steps
+  work on, so `p |> ggp_preprocess()` after that download preprocesses GGS-II. Before any choice, `ggp_preprocess()`,
+  `ggp_consolidate()` and `ggp_stata()` work on everything already downloaded, and `ggp_download()` is an error unless
+  you choose or pass `all = TRUE`. `ggp_rows(p, ...)` shows what filters select without choosing them. Scripts that
+  passed filters to `ggp_client()` need to pass them to the first step instead.
+* Background steps (`async = TRUE`) get their rows from the client and do not sync again.
 
 * The API key is also read from a `.env` file (`GGP_API_KEY=...`) in the working directory when `GGP_API_KEY` is not
   set.

@@ -16,9 +16,8 @@ needed.
 # install.packages("pak"); pak::pak("jossl95/ggpclientR")
 library(ggpclient)
 
-p <- ggp_client(project = "ggs", round = 2)   # data_dir defaults to "data"
-p |> ggp_sync()                               # index the API's catalogue into data/catalogue.sqlite
-ggp_rows(p)                                   # what is there: one row per file (the same filters work everywhere)
+p <- ggp_client()                             # syncs the API's catalogue into data/catalogue.sqlite
+ggp_rows(p, project = "ggs", round = 2)       # what is there: one row per file (the same filters work everywhere)
 ```
 
 Downloading needs your personal API key: create one on the portal under your account
@@ -42,11 +41,10 @@ fails instead of silently replacing your data. The key is never stored or logged
 ```r
 library(ggpclient)
 
-p <- ggp_client(project = "ggs", round = 2)
+p <- ggp_client()                # syncs the catalogue
 
-p |> ggp_sync()
-p |> ggp_download(ext = "dta")   # every GGS-II country, .dta only: done, skipped, failed
-p |> ggp_preprocess()            # each file to parquet + meta.json
+p |> ggp_download(project = "ggs", round = 2, ext = "dta")  # every GGS-II country, .dta only: done, skipped, failed
+p |> ggp_preprocess()            # the files ggp_download() chose: each to parquet + meta.json
 p |> ggp_consolidate()           # one parquet per wave, all countries stacked
 ```
 
@@ -107,8 +105,10 @@ The consolidated labels are harmonized over the countries, each country voting o
 - **Versions**: the newest release of a dataset is the dataset itself (`ggs2-at-wave1`); older releases are listed as
   `ggs2-at-wave1-v1-0` and selected with `all_versions = TRUE`. `catalogue.sqlite` keeps each file's download link and
   `sha256`: save them with your analysis to document exactly which bytes you used.
-- **Filters** (`project`, `round`, `wave`, `country`, `ids`, `all_versions` in `ggp_client()`) apply to every step.
-  Look at `ggp_rows(p)` first as a dry run.
+- **Filters** (`project`, `round`, `wave`, `country`, `ids`, `all_versions`) are arguments of the steps. They become
+  the client's choice, which the next steps work on; before any choice, `ggp_preprocess()` and `ggp_consolidate()`
+  work on everything already downloaded, and `ggp_download()` asks you to choose (or `all = TRUE`). Look first with
+  `ggp_rows(p, ...)`: it shows what filters select without choosing them.
 
 ## Good to know
 

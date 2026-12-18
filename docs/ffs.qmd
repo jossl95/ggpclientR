@@ -16,8 +16,8 @@ Estonia ships ready-made `.SAV` files instead of a `.SPS`; Greece has no `.TBL` 
 ## Download and conversion
 
 ```r
-p <- ggp_client(project = "ffs", country = "at")
-p |> ggp_download()                       # raw files, plus converted_data.dta
+p <- ggp_client()
+p |> ggp_download(project = "ffs", country = "at")  # raw files, plus converted_data.dta
 p |> ggp_download(ext = "sav")            # converted to sav instead
 p |> ggp_preprocess()                     # parquet + meta.json from the converted file
 ```

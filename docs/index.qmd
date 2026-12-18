@@ -21,10 +21,9 @@ the Python package [ggp-client](https://jossl95.github.io/ggp_client/): the same
 ```r
 library(ggpclient)
 
-p <- ggp_client(project = "ggs", round = 2)   # data_dir defaults to "data"
+p <- ggp_client()                             # syncs; data_dir defaults to "data"
 
-p |> ggp_sync()
-p |> ggp_download(ext = "dta")                # download: 25 done, 0 skipped, 0 failed
+p |> ggp_download(project = "ggs", round = 2, ext = "dta")  # download: 25 done, 0 skipped, 0 failed
 p |> ggp_preprocess()
 p |> ggp_consolidate()                        # data/download/consolidated/ggs-ii_w1.parquet, ...
 ```

@@ -15,7 +15,7 @@ test_that("R and Python preprocess and consolidate to the same data and labels",
   con <- db_connect(file.path(r_dir, "catalogue.sqlite"))
   found <- parse_files(api_files())$found
   for (s in c("ggs2-at-wave1", "ggs2-nl-wave1")) db_upsert(con, s, found[[s]])
-  rows <- db_select(con, downloadable = TRUE)
+  rows <- db_select(con)  # both, also NL whose agreement the fake API says is missing: processing only
   raw <- file.path(r_dir, "download/raw")
   labelled_dta(file.path(raw, "ggs-ii/w1/at/ggs2_w1_at_v1.1/data/at.dta"),
                data.frame(id = c(1, 2), age = c(30, 40), aut01_2101 = c(1, 1), t = c("a", "b")),
@@ -28,8 +28,8 @@ test_that("R and Python preprocess and consolidate to the same data and labels",
   dir.create(py_dir)
   file.copy(list.files(r_dir, full.names = TRUE, all.files = TRUE, no.. = TRUE), py_dir, recursive = TRUE)
 
-  p <- ggp_client(r_dir, project = "ggs")
-  expect_equal(nrow(ggp_rows(p)), 2L)
+  p <- ggp_client(r_dir, auto_sync = FALSE)
+  expect_equal(nrow(ggp_rows(p)), 2L)  # nothing chosen: what is downloaded
   ggp_preprocess(p)
   ggp_consolidate(p)
 
