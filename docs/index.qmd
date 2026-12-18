@@ -44,7 +44,7 @@ background processes.
 
 ## Where to next
 
-- [Getting started](getting-started.qmd): install, log in, download.
+- [Getting started](getting-started.qmd): install, API key, download.
 - [GGS-II: every country in one dataset per wave](ggs-ii.qmd): every GGS-II country in Stata format, consolidated to parquet.
 - [Variable and value labels](labels.qmd): putting labels on the data, the `meta.json` files, and how labels are harmonized.
 - [Reading the Family and Fertility Surveys (FFS)](ffs.qmd): fixed-width data with SPSS syntax.

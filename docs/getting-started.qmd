@@ -26,7 +26,7 @@ GGP_API_KEY=...
 
 `ggp_client()` reads it from there, else from a `.env` file (`GGP_API_KEY=...`) in the working directory;
 `ggp_client(api_key = ...)` overrides both. Without a key, `ggp_sync()` still lists the public catalogue. `ggp_sync()` lists every file; only those your key may download (the API's `can_download`: you have an approved data
-agreement for it) are in `ggp_rows()` and downloaded. The others are named in a warning after `ggp_sync()`.
+agreement for it) are in `ggp_rows()` and downloaded. The others are named in a warning when `ggp_download()` chooses them.
 A key the API does not accept stops `ggp_client()` (which syncs) with an error of class `ggp_api_key_error`.
 
 ::: {.callout-warning}
@@ -90,4 +90,4 @@ Each step returns a result that prints as `download: 5 done, 2 skipped, 0 failed
 
 `ggp_download()`, `ggp_preprocess()`, `ggp_consolidate()` and `ggp_stata()` take `async = TRUE`: they run in a
 background process and return a mirai at once. `m <- p |> ggp_preprocess(async = TRUE)`, then `m[]` waits for the result.
-Log in first: the background process uses the saved session.
+The background process uses the client's API key and its current choice of files, and does not sync again.
