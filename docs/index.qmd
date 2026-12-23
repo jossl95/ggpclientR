@@ -48,5 +48,6 @@ background processes.
 - [GGS-II: every country in one dataset per wave](ggs-ii.qmd): every GGS-II country in Stata format, consolidated to parquet.
 - [Variable and value labels](labels.qmd): putting labels on the data, the `meta.json` files, and how labels are harmonized.
 - [Reading the Family and Fertility Surveys (FFS)](ffs.qmd): fixed-width data with SPSS syntax.
+- [Citations and acknowledgements](citations.qmd): how to cite the data, with a table of all citations.
 - [Reference](reference.qmd): the functions and the data folder.
 - [How the R and Python packages stay in step](contract.qmd): what both packages guarantee.
