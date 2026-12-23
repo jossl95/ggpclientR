@@ -31,11 +31,27 @@ website:
         aria-label: Python package
       - icon: github
         href: https://github.com/jossl95/ggpclientR
+  page-navigation: true  # previous and next at the bottom of a page
+  sidebar:  # not shown (sidebar: false below): it is the order of previous and next
+    - id: pages
+      contents:
+        - index.qmd
+        - getting-started.qmd
+        - reference.qmd
+        - citations.qmd
+        - ggs-ii.qmd
+        - labels.qmd
+        - ffs.qmd
+        - contract.qmd
+    - id: functions
+      contents:
+        - auto: "reference/*.qmd"  # in the order of the reference page
   page-footer:
     center: "ggpclient is not affiliated with the Generations and Gender Programme. The data stays subject to the GGP terms of use."
 
 format:
   ggp-html:
+    sidebar: false
     code-copy: true
     css: styles.css
     include-after-body: navbar.html

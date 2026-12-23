@@ -39,6 +39,9 @@ dir.create("reference")
 # one section of a help page, without its heading
 section <- function(page, id) xml_find_all(page, sprintf("//div[h2[@id='%s']]/*[not(self::h2)]", id))
 
+reference <- yaml::read_yaml("../_pkgdown.yml")$reference
+order <- unlist(lapply(reference, `[[`, "contents"))  # for previous and next
+
 for (file in list.files(file.path(site, "reference"), "^ggp_.*\\.html$", full.names = TRUE)) {
   page <- read_html(file, encoding = "UTF-8")
   name <- tools::file_path_sans_ext(basename(file))
@@ -51,12 +54,13 @@ for (file in list.files(file.path(site, "reference"), "^ggp_.*\\.html$", full.na
     if (!length(parts[[part]])) stop(name, ": no ", part, " in its help page")
   text <- vapply(parts, \(x) if (length(x)) paste(vapply(x, \(n) markdown(n), ""), collapse = "\n\n") else "", "")
   text <- text[nzchar(trimws(text))]
-  write(paste0("---\ntitle: ", name, "()\nsubtitle: ", xml_text(xml_find_first(page, "//h1")), "\nrepo-actions: false\n---\n\nSource: ",
+  write(paste0("---\ntitle: ", name, "()\nsubtitle: ", xml_text(xml_find_first(page, "//h1")), "\norder: ", match(name, order),
+               "\nrepo-actions: false\n---\n\nSource: ",
                markdown(source), "\n\n", paste0("## ", names(text), "\n\n", text, collapse = "\n\n")), paste0(name, ".qmd"))
 }
 
 index <- read_html(file.path(site, "reference", "index.html"), encoding = "UTF-8")
-groups <- lapply(yaml::read_yaml("../_pkgdown.yml")$reference, \(g) {
+groups <- lapply(reference, \(g) {
   titles <- vapply(g$contents, \(f) xml_text(xml_find_first(index, sprintf("//dt[.//a[@href='%s.html']]/following-sibling::dd[1]", f)), trim = TRUE), "")
   paste0("## ", g$title, "\n\n", g$desc, "\n\n| Function | What it does |\n|:-----|:---------|\n",
          paste0("| [`", g$contents, "()`](reference/", g$contents, ".qmd) | ", titles, " |", collapse = "\n"))
