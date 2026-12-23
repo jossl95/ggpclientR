@@ -24,3 +24,8 @@ are left out, with a warning. A successful sync makes the catalogue a current mi
 missing entries are removed from SQLite, but downloaded files stay on disk. A failed, empty, or unusable response
 leaves the existing catalogue unchanged. A key the API does not accept is an error of class \code{ggp_api_key_error}.
 }
+\examples{
+\dontrun{
+ggp_sync(p)$done  # the number of datasets
+}
+}

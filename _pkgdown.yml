@@ -1,0 +1,27 @@
+# The functions with a page of their own on the website, see docs/_reference.R
+url: https://jossl95.github.io/ggpclientR/
+repo:
+  url:
+    source: https://github.com/jossl95/ggpclientR/blob/HEAD/
+template:
+  bootstrap: 5
+reference:
+  - title: The workflow
+    desc: "Every step takes the client first, so it pipes. The filters (`project`, `round`, `wave`, `country`, `ids`, `all_versions`) are arguments of the steps and become the choice the next steps work on."
+    contents:
+      - ggp_client
+      - ggp_rows
+      - ggp_sync
+      - ggp_download
+      - ggp_preprocess
+      - ggp_consolidate
+      - ggp_stata
+      - ggp_cite
+      - ggp_stop_workers
+  - title: Reading and converting
+    desc: These work on any datafile, without a client.
+    contents:
+      - ggp_read
+      - ggp_meta
+      - ggp_label
+      - ggp_convert_ffs

@@ -26,18 +26,13 @@ async_step <- function(p, fn, args) {
 #'
 #' Holds the catalogue (`data_dir/catalogue.sqlite`), the files you chose, and your API key. Making it syncs the
 #' catalogue from the API ([ggp_sync()]); if the API cannot be reached the catalogue on disk is used, with a warning, and
-#' a key the API refuses is an error. The steps choose the files; pass the client to them with the pipe:
+#' a key the API refuses is an error.
 #'
-#' ```r
-#' p <- ggp_client()
-#' p |> ggp_download(project = "ggs", round = 2, ext = "dta")
-#' p |> ggp_preprocess()   # the files ggp_download() chose
-#' p |> ggp_consolidate()
-#' ```
-#'
-#' A step without filters works on the last choice; before any choice, [ggp_preprocess()], [ggp_consolidate()] and
+#' The steps choose the files; pass the client to them with the pipe. A step without filters works on the last choice; before any choice, [ggp_preprocess()], [ggp_consolidate()] and
 #' [ggp_stata()] work on everything already downloaded. The client changes in place: `ggp_rows(p)` shows the rows as
-#' they are after the last step. Steps are logged to
+#' they are after the last step.
+#'
+#' Steps are logged to
 #' `data_dir/ggpclient.log`; set `options(ggpclient.verbose = TRUE)` to see every line on screen too. Downloads go to
 #' `data_dir/download/raw`, FFS conversions and parquet files to `data_dir/download/processed`, stacked files to
 #' `data_dir/download/consolidated`; the catalogue and log stay in `data_dir`.
@@ -55,7 +50,9 @@ async_step <- function(p, fn, args) {
 #' @examples
 #' \dontrun{
 #' p <- ggp_client()
-#' nrow(ggp_rows(p, project = "ggs", round = 2))  # what a download of GGS-II would get
+#' p |> ggp_download(project = "ggs", round = 2, ext = "dta")
+#' p |> ggp_preprocess()   # the files ggp_download() chose
+#' p |> ggp_consolidate()
 #' }
 #' @export
 ggp_client <- function(data_dir = "data", api_key = NULL, concurrency = 4, force = FALSE, auto_sync = TRUE) {
@@ -181,6 +178,11 @@ warn_blocked <- function(p) {
 #'   dataset (`slug`, `project`, `round`, `series`, `wave`, `country`, `version`, ...), the file (`download_id`, `url`,
 #'   `sha256`, `can_download`) and where it is on disk (`local_path`, `fetched`). Read from the catalogue each time, so
 #'   it is current after [ggp_download()] too, also when that ran in the background.
+#' @examples
+#' \dontrun{
+#' nrow(ggp_rows(p, project = "ggs", round = 2))  # what a download of GGS-II would get
+#' ggp_rows(p)[c("slug", "local_path")]          # the last choice
+#' }
 #' @export
 ggp_rows <- function(p, project = NULL, round = NULL, wave = NULL, country = NULL, ids = NULL, all_versions = FALSE) {
   f <- list(project = project, round = round, wave = wave, country = country, ids = ids, all_versions = all_versions)
@@ -244,6 +246,10 @@ fetch_body <- function(p, path) {
 #' @param dump A folder to save the API's answer in (`files.json`, for tests and bug reports).
 #' @return A `ggp_result`: `done` is the number of datasets indexed, `skipped` the number of files left out (which,
 #'   and why, in `left_out`), `found` holds what was parsed.
+#' @examples
+#' \dontrun{
+#' ggp_sync(p)$done  # the number of datasets
+#' }
 #' @export
 ggp_sync <- function(p, dump = NULL) {
   body <- fetch_body(p, FILES_PATH)
@@ -386,7 +392,8 @@ pinned_link <- function(url) {
 #' @param async Run in a background R process (needs the mirai package) and return a mirai at once; `m[]` waits for
 #'   the result. A step that fails returns an error value (`mirai::is_error_value()`), not a result. Several steps can run at the same time, for example
 #'   downloads of one round while another is processed.
-#' @return A `ggp_result` (done, skipped, failed).
+#' @return A `ggp_result`: the numbers `done` and `skipped`, and `failed`, a data frame with the `name` and `error` of each
+#'   file that failed.
 #' @examples
 #' \dontrun{
 #' p |> ggp_download(project = "ggs", round = 2, ext = "dta")
@@ -461,7 +468,7 @@ ggp_download <- function(p, project = NULL, round = NULL, wave = NULL, country =
 #'
 #' Saves the downloaded datafiles you choose (default: the client's rows, see [ggp_client()]) as parquet in
 #' `data_dir/download/processed`, one file per datafile at the same path as in `download/raw`, `concurrency` at a
-#' time (forked workers; one worker on Windows). Next to each parquet of a Stata or SPSS file goes a `.meta.json` with
+#' time (in background processes). Next to each parquet of a Stata or SPSS file goes a `.meta.json` with
 #' its variable and value labels. The columns `ggp_project`, `ggp_round`, `ggp_series`, `ggp_wave`, `ggp_country`,
 #' `ggp_version` and `ggp_file` say where each row came from. Existing files are kept unless the client has
 #' `force = TRUE`.
@@ -472,7 +479,13 @@ ggp_download <- function(p, project = NULL, round = NULL, wave = NULL, country =
 #' @param async Run in a background R process (needs the mirai package) and return a mirai at once; `m[]` waits for
 #'   the result. A step that fails returns an error value (`mirai::is_error_value()`), not a result. Several steps can run at the same time, for example
 #'   downloads of one round while another is processed.
-#' @return A `ggp_result`.
+#' @return A `ggp_result`: the numbers `done` and `skipped`, and `failed`, a data frame with the `name` and `error` of each
+#'   file that failed.
+#' @examples
+#' \dontrun{
+#' p |> ggp_preprocess()                            # the last choice
+#' p |> ggp_preprocess(project = "ggs", round = 2)  # or choose
+#' }
 #' @export
 ggp_preprocess <- function(p, project = NULL, round = NULL, wave = NULL, country = NULL, ids = NULL,
                            all_versions = FALSE, rows = NULL, async = FALSE) {
@@ -503,7 +516,13 @@ ggp_preprocess <- function(p, project = NULL, round = NULL, wave = NULL, country
 #' @param async Run in a background R process (needs the mirai package) and return a mirai at once; `m[]` waits for
 #'   the result. A step that fails returns an error value (`mirai::is_error_value()`), not a result. Several steps can run at the same time, for example
 #'   downloads of one round while another is processed.
-#' @return A `ggp_result`.
+#' @return A `ggp_result`: the numbers `done` and `skipped`, and `failed`, a data frame with the `name` and `error` of each
+#'   file that failed.
+#' @examples
+#' \dontrun{
+#' p |> ggp_consolidate()                            # the last choice
+#' p |> ggp_consolidate(project = "ggs", round = 2)  # or choose
+#' }
 #' @export
 ggp_consolidate <- function(p, project = NULL, round = NULL, wave = NULL, country = NULL, ids = NULL,
                             all_versions = FALSE, rows = NULL, async = FALSE) {
@@ -527,7 +546,13 @@ ggp_consolidate <- function(p, project = NULL, round = NULL, wave = NULL, countr
 #' @param async Run in a background R process (needs the mirai package) and return a mirai at once; `m[]` waits for
 #'   the result. A step that fails returns an error value (`mirai::is_error_value()`), not a result. Several steps can run at the same time, for example
 #'   downloads of one round while another is processed.
-#' @return A `ggp_result`.
+#' @return A `ggp_result`: the numbers `done` and `skipped`, and `failed`, a data frame with the `name` and `error` of each
+#'   file that failed.
+#' @examples
+#' \dontrun{
+#' p |> ggp_stata()                            # the last choice
+#' p |> ggp_stata(project = "ggs", round = 2)  # or choose
+#' }
 #' @export
 ggp_stata <- function(p, project = NULL, round = NULL, wave = NULL, country = NULL, ids = NULL,
                       all_versions = FALSE, rows = NULL, concurrency = 1, async = FALSE) {

@@ -44,7 +44,8 @@ the result. A step that fails returns an error value (\code{mirai::is_error_valu
 downloads of one round while another is processed.}
 }
 \value{
-A \code{ggp_result} (done, skipped, failed).
+A \code{ggp_result}: the numbers \code{done} and \code{skipped}, and \code{failed}, a data frame with the \code{name} and \code{error} of each
+file that failed.
 }
 \description{
 Downloads the files you choose with the filters with your API key, checks each against its SHA-256, and unpacks

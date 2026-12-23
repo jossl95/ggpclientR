@@ -8,6 +8,7 @@
   on Colectica as authors (`inst/extdata/authors.csv`).
 * `ggp_cite()` links every dataset to its study on Colectica (`colectica_url`) and fills `title`, `country_name`,
   `collected_from` and `collected_to`. `ggp_sync()` keeps them while the release is the same.
+* The website has a page per function, made from the help pages, with the same sections as those of the Python package.
 * httr2 1.1.0 or later is needed.
 
 # ggpclient 0.5.0

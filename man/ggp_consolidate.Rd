@@ -34,7 +34,8 @@ the result. A step that fails returns an error value (\code{mirai::is_error_valu
 downloads of one round while another is processed.}
 }
 \value{
-A \code{ggp_result}.
+A \code{ggp_result}: the numbers \code{done} and \code{skipped}, and \code{failed}, a data frame with the \code{name} and \code{error} of each
+file that failed.
 }
 \description{
 Stacks the preprocessed files you choose (default: the client's rows, see \code{\link[=ggp_client]{ggp_client()}}) per series and wave into
@@ -50,4 +51,10 @@ use; a value gets the label more than half of the countries use, else all labels
 change. \code{original_labels} in the meta file lists every wording and the files that use it.
 
 One group is held in memory at a time: GGS-II wave 1 (185,660 rows, 4,001 columns) needs about 6 GB.
+}
+\examples{
+\dontrun{
+p |> ggp_consolidate()                            # the last choice
+p |> ggp_consolidate(project = "ggs", round = 2)  # or choose
+}
 }

@@ -14,3 +14,8 @@ Downloading, unpacking, preprocessing and the Stata export run in background R p
 first needed and stay for the next step, so that a step does not pay for starting them. They end with your R session;
 call this to stop them earlier, for example after installing a new version of the package.
 }
+\examples{
+\dontrun{
+ggp_stop_workers()
+}
+}

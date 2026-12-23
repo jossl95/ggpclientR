@@ -37,11 +37,18 @@ the result. A step that fails returns an error value (\code{mirai::is_error_valu
 downloads of one round while another is processed.}
 }
 \value{
-A \code{ggp_result}.
+A \code{ggp_result}: the numbers \code{done} and \code{skipped}, and \code{failed}, a data frame with the \code{name} and \code{error} of each
+file that failed.
 }
 \description{
 Writes \verb{<series>_<wave>.dta} next to each consolidated parquet, with the variable and value labels of its
 \code{.meta.json} applied. Stata labels whole numbers only, so value labels go on whole-number columns. Kept while newer
 than the parquet, unless the client has \code{force = TRUE}. Each file is held whole in memory while it is written:
 keep \code{concurrency} at 1 for the large waves (two at once can need 20 GB).
+}
+\examples{
+\dontrun{
+p |> ggp_stata()                            # the last choice
+p |> ggp_stata(project = "ggs", round = 2)  # or choose
+}
 }

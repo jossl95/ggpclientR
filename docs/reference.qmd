@@ -2,36 +2,12 @@
 title: "Reference"
 ---
 
-## The workflow
+Each function has a page with its arguments, what it returns, and an example. The same text is in R: `?ggp_download`.
 
-Every step takes the client first, so it pipes: `p |> ggp_download(project = "ggs", round = 2, ext = "dta")`. The
-filters (`project`, `round`, `wave`, `country`, `ids`, `all_versions`) are arguments of the steps and become the choice
-the next steps work on. A step returns a result that prints
-as `download: 5 done, 2 skipped, 0 failed`; its fields are `done`, `skipped` and `failed` (a data frame with `name` and
-`error`).
+{{< include reference/_index.md >}}
 
-| function | does |
-|---|---|
-| `ggp_client(data_dir = "data", api_key = NULL, concurrency = 4, force = FALSE, auto_sync = TRUE)` | the client: catalogue (synced now, unless `auto_sync = FALSE`), API key (default: `GGP_API_KEY`, else a `.env` file in the working directory) |
-| `ggp_rows(p, filters)` | the files of the last choice (before any: those downloaded); with filters, what they select, without choosing |
-| `ggp_sync(p, dump = NULL)` | index the API's catalogue again; `done` is the number of datasets, `skipped` the files left out (`left_out`), `found` what was parsed |
-| `ggp_download(p, filters, all = FALSE, ext, metadata = FALSE, rows, root, async = FALSE)` | download the chosen files your key may download, check the SHA-256, and unpack |
-| `ggp_preprocess(p, filters, rows, async = FALSE)` | data files to parquet + meta.json |
-| `ggp_consolidate(p, filters, rows, async = FALSE)` | one dataset per round and wave, with harmonized labels |
-| `ggp_stata(p, filters, rows, concurrency = 1, async = FALSE)` | the consolidated datasets as labelled Stata files |
-| `ggp_cite(p, filters)` | the downloaded datasets, each with its `citation` from the [GGP citation guidelines](https://www.ggp-i.org/data/citation-guidelines/), or else a `generated_citation`, and its study on Colectica (`colectica_url`) |
-| `ggp_stop_workers()` | stop the background processes (they end with your R session anyway) |
-
-## Reading and converting
-
-| function | does |
-|---|---|
-| `ggp_read(path, col_select, labelled = TRUE, lazy = FALSE)` | a `.parquet`, `.dta`, `.sav`, `.rds`, `.csv` or FFS `.sps` as a data frame; a `.rds.7z` or `.zip` with one datafile too; `lazy = TRUE` gives an arrow dataset |
-| `ggp_meta(path)` | the labels of a `.dta`, `.sav` or `.rds` as a list (what `meta.json` holds); for a `.parquet`, its `meta.json` |
-| `ggp_label(df, meta, columns)` | put the variable and value labels on the columns, as haven labelled columns (`haven::as_factor()` gives the labels) |
-| `ggp_convert_ffs(sps, ext = "dta", force = FALSE)` | one FFS dataset to dta, sav or csv, next to the `.sps` |
-
-Every function has a help page: `?ggp_download`.
+The steps from `ggp_sync()` to `ggp_stata()` return a result that prints as `download: 5 done, 2 skipped, 0 failed`. Its fields are `done`, `skipped`
+and `failed` (a data frame with `name` and `error`).
 
 ## Options
 

@@ -34,13 +34,20 @@ the result. A step that fails returns an error value (\code{mirai::is_error_valu
 downloads of one round while another is processed.}
 }
 \value{
-A \code{ggp_result}.
+A \code{ggp_result}: the numbers \code{done} and \code{skipped}, and \code{failed}, a data frame with the \code{name} and \code{error} of each
+file that failed.
 }
 \description{
 Saves the downloaded datafiles you choose (default: the client's rows, see \code{\link[=ggp_client]{ggp_client()}}) as parquet in
 \code{data_dir/download/processed}, one file per datafile at the same path as in \code{download/raw}, \code{concurrency} at a
-time (forked workers; one worker on Windows). Next to each parquet of a Stata or SPSS file goes a \code{.meta.json} with
+time (in background processes). Next to each parquet of a Stata or SPSS file goes a \code{.meta.json} with
 its variable and value labels. The columns \code{ggp_project}, \code{ggp_round}, \code{ggp_series}, \code{ggp_wave}, \code{ggp_country},
 \code{ggp_version} and \code{ggp_file} say where each row came from. Existing files are kept unless the client has
 \code{force = TRUE}.
+}
+\examples{
+\dontrun{
+p |> ggp_preprocess()                            # the last choice
+p |> ggp_preprocess(project = "ggs", round = 2)  # or choose
+}
 }

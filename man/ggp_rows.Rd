@@ -37,3 +37,9 @@ it is current after \code{\link[=ggp_download]{ggp_download()}} too, also when t
 \description{
 The files a client works on
 }
+\examples{
+\dontrun{
+nrow(ggp_rows(p, project = "ggs", round = 2))  # what a download of GGS-II would get
+ggp_rows(p)[c("slug", "local_path")]          # the last choice
+}
+}

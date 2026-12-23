@@ -39,6 +39,10 @@ WORKERS <- "ggpclient" # their mirai compute profile
 #' call this to stop them earlier, for example after installing a new version of the package.
 #'
 #' @return `NULL`, invisibly.
+#' @examples
+#' \dontrun{
+#' ggp_stop_workers()
+#' }
 #' @export
 ggp_stop_workers <- function() {
   mirai::daemons(0, .compute = WORKERS)
