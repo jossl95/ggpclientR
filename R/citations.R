@@ -117,16 +117,30 @@ parse_dataset <- function(html) {
        collected_from = page_date(dates[1] %|NA|% ""), collected_to = page_date(dates[2] %|NA|% ""))
 }
 
+#' The creators of the studies on Colectica, for the releases without a citation, as parse_datacite()
+#'
+#' Colectica needs a login, so they are in a file (the Python package has the same one). Its date is that of the first
+#' release: later ones have no year.
+#' @noRd
+study_authors <- function() {
+  # shortcut: read by hand on 23 December 2026, add a row when a new release has no citation
+  x <- utils::read.csv(system.file("extdata", "authors.csv", package = "ggpclient"), colClasses = "character",
+                       encoding = "UTF-8", na.strings = "")
+  stats::setNames(lapply(rows_of(x), \(r) list(authors = r$authors, year = if (!is.na(r$year)) r$year)),
+                  release_key(x$round, x$wave, x$country, x$version))
+}
+
 #' A citation of catalogue row r in the format of the page's, or NA if its dataset page has not been read
 #'
-#' Authors, year and DOI are DataCite's. Without a DOI neither is known (they are never guessed): the programme is the
-#' author, there is no date (n.d.), and the link is the dataset's page, where the DOIs lead as well.
+#' Authors, year and DOI are those in known, by release (parse_datacite(), study_authors()). They are never guessed:
+#' without authors the programme is the author, without a year there is no date (n.d.), and without a DOI the link is the
+#' dataset's page, where the DOIs lead as well.
 #' @noRd
-generate_citation <- function(r, datacite) {
+generate_citation <- function(r, known) {
   if (is.na(r$title)) {
     return(NA_character_)
   }
-  d <- datacite[[release_key(r$round, r$wave, r$country, r$version)]]
+  d <- known[[release_key(r$round, r$wave, r$country, r$version)]]
   name <- sub("\\s+v[0-9.]+$", "", sub("^.*? \u2013 ", "", r$title, perl = TRUE)) # "Wave 1", "Pilot", "The Family and Fertility Survey"
   if (r$project == "GGS") {
     years <- substr(c(r$collected_from, r$collected_to), 1, 4)
@@ -143,6 +157,6 @@ generate_citation <- function(r, datacite) {
     if (r$is_latest) slug <- paste0(slug, "-v", gsub(".", "-", r$version, fixed = TRUE))
   }
   authors <- if (nzchar(d$authors %||% "")) d$authors else "Generations and Gender Programme"
-  paste0(authors, ". (", d$year %||% "n.d.", "). ", name, " [Data set]. GGP Data Archive. ",
+  paste0(sub("[.]$", "", authors), ". (", d$year %||% "n.d.", "). ", name, " [Data set]. GGP Data Archive. ",
          d$doi %||% paste0("https://www.ggp-i.org/dataset/", slug, "/"))
 }

@@ -74,3 +74,6 @@ src/*.dll
 data/.session.json
 .session.json
 .Renviron
+
+# the authors of the generated citations: no licensed data
+!/inst/extdata/authors.csv

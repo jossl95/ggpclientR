@@ -38,8 +38,9 @@ datasets, and returns the downloaded ones you choose.
 The citation is the one on the GGP's
 \href{https://www.ggp-i.org/data/citation-guidelines/}{citation guidelines page}, with the DOI of DataCite if it has none.
 The page lists GGS-II only, and not every release. The others get a citation in the same format, made from DataCite
-and the study description on the dataset's own GGP page. Without a DOI neither names authors or a year, so the
-programme is the author and the year is "n.d.": look the study team up on Colectica before you publish.
+and the study description on the dataset's own GGP page. The authors are the creators of the study on Colectica, as of
+December 2026. Studies without creators there (FFS, the pilots and a few others) have the programme as author, and the
+year is "n.d." if it is not known. Check these before you publish.
 
 The first time this reads the page of every dataset, which takes a minute; after that only those of new releases
 (all with \code{ggp_client(force = TRUE)}). If the guidelines page cannot be read, what was read earlier is used, with a

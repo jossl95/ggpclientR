@@ -53,3 +53,11 @@ test_that("R and Python preprocess and consolidate to the same data and labels",
   expect_equal(meta(r_dir), meta(py_dir))
   expect_equal(meta(r_dir)$value_labels$age[["40"]], "forty")  # majority: "forty" and "forty " are one label
 })
+
+test_that("R and Python have the same authors for the generated citations", {
+  skip_if_not_installed("reticulate")
+  skip_if_not(reticulate::py_available(initialize = TRUE) && reticulate::py_module_available("ggp_client"),
+              "Python package ggp_client not available")
+  py <- file.path(dirname(reticulate::import("ggp_client")$`__file__`), "authors.csv")
+  expect_identical(readLines(system.file("extdata", "authors.csv", package = "ggpclient")), readLines(py))
+})

@@ -547,8 +547,9 @@ ggp_stata <- function(p, project = NULL, round = NULL, wave = NULL, country = NU
 #' The citation is the one on the GGP's
 #' [citation guidelines page](https://www.ggp-i.org/data/citation-guidelines/), with the DOI of DataCite if it has none.
 #' The page lists GGS-II only, and not every release. The others get a citation in the same format, made from DataCite
-#' and the study description on the dataset's own GGP page. Without a DOI neither names authors or a year, so the
-#' programme is the author and the year is "n.d.": look the study team up on Colectica before you publish.
+#' and the study description on the dataset's own GGP page. The authors are the creators of the study on Colectica, as of
+#' December 2026. Studies without creators there (FFS, the pilots and a few others) have the programme as author, and the
+#' year is "n.d." if it is not known. Check these before you publish.
 #'
 #' The first time this reads the page of every dataset, which takes a minute; after that only those of new releases
 #' (all with `ggp_client(force = TRUE)`). If the guidelines page cannot be read, what was read earlier is used, with a
@@ -608,9 +609,10 @@ link_studies <- function(p, found) {
     }
   }
   db_save_studies(p$con, studies)
+  sources <- utils::modifyList(study_authors(), datacite)
   known <- release_key(found$round, found$wave, found$country, found$version)
   DBI::dbWithTransaction(p$con, for (r in rows_of(DBI::dbGetQuery(p$con, "SELECT * FROM dataset"))) {
-    new <- if (release_key(r$round, r$wave, r$country, r$version) %in% known) NA_character_ else generate_citation(r, datacite)
+    new <- if (release_key(r$round, r$wave, r$country, r$version) %in% known) NA_character_ else generate_citation(r, sources)
     DBI::dbExecute(p$con, "UPDATE dataset SET generated_citation = ? WHERE id = ?", params = list(new, r$id))
   })
 }

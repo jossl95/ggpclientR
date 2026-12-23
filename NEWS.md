@@ -4,7 +4,8 @@
   round, wave, country and version. They are stored in the new `citation` table of the catalogue, which the Python
   package shares.
 * Citations without a DOI get the one on DataCite. Releases without a citation get a generated one
-  (`generated_citation`), from DataCite and the study description on the dataset's GGP page.
+  (`generated_citation`), from DataCite and the study description on the dataset's GGP page, with the study's creators
+  on Colectica as authors (`inst/extdata/authors.csv`).
 * `ggp_cite()` links every dataset to its study on Colectica (`colectica_url`) and fills `title`, `country_name`,
   `collected_from` and `collected_to`. `ggp_sync()` keeps them while the release is the same.
 * httr2 1.1.0 or later is needed.

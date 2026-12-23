@@ -348,3 +348,11 @@ test_that("cite generates what the page lacks and links the studies", {
   row <- DBI::dbGetQuery(p$con, "SELECT title, colectica_url, generated_citation FROM dataset WHERE slug = 'ggs2-at-wave1'")
   expect_true(all(is.na(row)))
 })
+
+test_that("generated citations name the creators of the study", {
+  row <- list(title = "Estonia \u2013 Wave 1 v4.3", country_name = "Estonia", project = "GGS", round = 1L, wave = "w1",
+              country = "EE", version = "4.3", slug = "ggs1-ee-wave1", is_latest = 1L, collected_from = NA, collected_to = NA)
+  expect_match(generate_citation(row, study_authors()), "^Katus, K\\. \\(n\\.d\\.\\)\\. Estonia Harmonized Generations")  # one full stop
+  row[c("title", "round", "country", "version")] <- list("Finland \u2013 Wave 1 v1.0", 2L, "FI", "1.0")
+  expect_match(generate_citation(row, study_authors()), "^Population Research Institute of Family Federation of Finland\\. \\(2023\\)\\. ")
+})
