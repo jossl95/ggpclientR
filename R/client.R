@@ -191,11 +191,11 @@ ggp_rows <- function(p, project = NULL, round = NULL, wave = NULL, country = NUL
 }
 
 api_request <- function(p, path) {
-  req <- httr2::request(paste0(ggp_base(), path)) |>
+  req <- httr2::request(if (startsWith(path, "https://")) path else paste0(ggp_base(), path)) |>
     httr2::req_user_agent(USER_AGENT) |>
     httr2::req_timeout(60) |>
     httr2::req_error(is_error = \(resp) FALSE) # statuses are handled here
-  if (!is.na(p$api_key()) && startsWith(path, "/api/")) { # not to the website's pages
+  if (!is.na(p$api_key()) && startsWith(path, "/api/")) { # not to the website's pages or DataCite
     req <- httr2::req_auth_bearer_token(req, p$api_key())
   }
   req
@@ -541,18 +541,27 @@ ggp_stata <- function(p, project = NULL, round = NULL, wave = NULL, country = NU
 
 #' How to cite the downloaded datasets
 #'
-#' Reads the citations on the GGP's
-#' [citation guidelines page](https://www.ggp-i.org/data/citation-guidelines/) into the catalogue and links them to the
-#' downloaded datasets by round, wave, country and version. The page lists GGS-II only, and not every release. If it
-#' cannot be read, the citations read earlier are used, with a warning.
+#' Reads the citations and the links to the studies on [Colectica](https://ggp.colectica.org) into the catalogue, for all
+#' datasets, and returns the downloaded ones you choose.
+#'
+#' The citation is the one on the GGP's
+#' [citation guidelines page](https://www.ggp-i.org/data/citation-guidelines/), with the DOI of DataCite if it has none.
+#' The page lists GGS-II only, and not every release. The others get a citation in the same format, made from DataCite
+#' and the study description on the dataset's own GGP page. Without a DOI neither names authors or a year, so the
+#' programme is the author and the year is "n.d.": look the study team up on Colectica before you publish.
+#'
+#' The first time this reads the page of every dataset, which takes a minute; after that only those of new releases
+#' (all with `ggp_client(force = TRUE)`). If the guidelines page cannot be read, what was read earlier is used, with a
+#' warning.
 #'
 #' @param p A [ggp_client()].
 #' @inheritParams ggp_download
 #' @return A data frame like that of [ggp_rows()], with one row for each downloaded dataset you choose (default: the
-#'   client's rows, see [ggp_client()]). Its `citation` is `NA` if the page has none for that release.
+#'   client's rows, see [ggp_client()]). `generated_citation` is `NA` if the `citation` is the GGP's own, and
+#'   `colectica_url` if the GGP links no study (FFS, the pilots and a few others).
 #' @examples
 #' \dontrun{
-#' ggp_cite(p)[c("stem", "citation")]
+#' ggp_cite(p)[c("stem", "citation", "colectica_url")]
 #' writeLines(na.omit(ggp_cite(p, project = "ggs", round = 2)$citation))
 #' }
 #' @export
@@ -568,13 +577,42 @@ ggp_cite <- function(p, project = NULL, round = NULL, wave = NULL, country = NUL
   })
   if (!is.null(x)) {
     for (text in names(x$skipped)) ggp_log(p$log, "warning", "cite: left out: %s: %s", x$skipped[[text]], text)
-    db_save_citations(p$con, x$found)
+    link_studies(p, x$found)
   }
   rows <- step_rows(p, NULL, list(project = project, round = round, wave = wave, country = country, ids = ids,
                                   all_versions = all_versions))
   rows <- rows[!is.na(rows$local_path) & !duplicated(rows$slug), , drop = FALSE]
   rownames(rows) <- NULL
   rows
+}
+
+# store the page's citations (found) and the study of every dataset, and generate the citations missing
+link_studies <- function(p, found) {
+  datacite <- tryCatch(parse_datacite(fetch_body(p, DATACITE_URL)), error = \(e) {
+    ggp_log(p$log, "warning", "cite: no DOIs added, DataCite cannot be read: %s", conditionMessage(e))
+    list()
+  })
+  db_save_citations(p$con, add_dois(found, datacite))
+  todo <- DBI::dbGetQuery(p$con, paste("SELECT id, slug FROM dataset", if (!p$force) "WHERE title IS NULL", "ORDER BY id"))
+  ggp_log(p$log, "info", "cite: reading the pages of %d datasets", nrow(todo))
+  reqs <- lapply(todo$slug, \(s) httr2::req_retry(api_request(p, paste0("/dataset/", s, "/")), max_tries = 3))
+  resps <- httr2::req_perform_parallel(reqs, on_error = "continue", progress = FALSE, max_active = p$concurrency)
+  studies <- list()
+  for (i in seq_along(resps)) {
+    ok <- inherits(resps[[i]], "httr2_response") && httr2::resp_status(resps[[i]]) == 200
+    study <- if (ok) parse_dataset(httr2::resp_body_string(resps[[i]]))
+    if (is.null(study)) {
+      ggp_log(p$log, "warning", "cite: no study information for %s: its page cannot be read", todo$slug[i])
+    } else {
+      studies[[as.character(todo$id[i])]] <- study
+    }
+  }
+  db_save_studies(p$con, studies)
+  known <- release_key(found$round, found$wave, found$country, found$version)
+  DBI::dbWithTransaction(p$con, for (r in rows_of(DBI::dbGetQuery(p$con, "SELECT * FROM dataset"))) {
+    new <- if (release_key(r$round, r$wave, r$country, r$version) %in% known) NA_character_ else generate_citation(r, datacite)
+    DBI::dbExecute(p$con, "UPDATE dataset SET generated_citation = ? WHERE id = ?", params = list(new, r$id))
+  })
 }
 
 #' Convert one FFS dataset to Stata or SPSS

@@ -10,7 +10,8 @@ SCHEMA <- c(
      is_latest INTEGER NOT NULL, upcoming INTEGER NOT NULL,
      title TEXT, collected_from TEXT, collected_to TEXT,
      colectica_url TEXT, page_url TEXT NOT NULL,
-     rel_dir TEXT NOT NULL, stem TEXT NOT NULL, synced_at TEXT NOT NULL)",
+     rel_dir TEXT NOT NULL, stem TEXT NOT NULL, synced_at TEXT NOT NULL,
+     generated_citation TEXT)",
   "CREATE TABLE IF NOT EXISTS file (
      download_id INTEGER PRIMARY KEY,
      dataset_id INTEGER NOT NULL REFERENCES dataset(id),
@@ -36,8 +37,14 @@ db_connect <- function(path) {
   for (col in setdiff(names(cols), have)) { # made by an older version
     DBI::dbExecute(con, sprintf("ALTER TABLE file ADD COLUMN %s %s", col, cols[[col]]))
   }
+  if (!"generated_citation" %in% DBI::dbGetQuery(con, "PRAGMA table_info(dataset)")$name) {
+    DBI::dbExecute(con, "ALTER TABLE dataset ADD COLUMN generated_citation TEXT")
+  }
   con
 }
+
+# what ggp_cite() reads from a dataset's page: sync does not know it
+STUDY <- c("title", "country_name", "colectica_url", "collected_from", "collected_to")
 
 now_utc <- function() format(Sys.time(), "%Y-%m-%dT%H:%M:%S+00:00", tz = "UTC")
 
@@ -55,7 +62,10 @@ db_upsert <- function(con, slug, d) {
     colectica_url = d$colectica_url, page_url = d$page_url %||% paste0(ggp_base(), FILES_PATH),
     rel_dir = nm$rel_dir, stem = nm$stem, synced_at = now_utc()
   )
-  sets <- paste(sprintf("%s=excluded.%s", setdiff(names(row), "slug"), setdiff(names(row), "slug")), collapse = ", ")
+  cols <- setdiff(names(row), c("slug", STUDY))
+  kept <- c(STUDY, "generated_citation") # while the slug is the same release
+  sets <- paste(c(sprintf("%s=excluded.%s", cols, cols),
+                  sprintf("%s=CASE WHEN version IS excluded.version THEN %s END", kept, kept)), collapse = ", ")
   DBI::dbExecute(con, sprintf("INSERT INTO dataset(%s) VALUES(%s) ON CONFLICT(slug) DO UPDATE SET %s",
                               paste(names(row), collapse = ", "), paste0(":", names(row), collapse = ", "), sets),
                  params = row)
@@ -97,6 +107,25 @@ db_save_citations <- function(con, found) {
   DBI::dbWithTransaction(con, {
     DBI::dbExecute(con, "DELETE FROM citation")
     DBI::dbAppendTable(con, "citation", found)
+  })
+  invisible()
+}
+
+#' Store what the dataset pages say: a list of parse_dataset() results, named by dataset id
+#'
+#' A release whose page has no link to Colectica gets the one of another release of the same country and wave: it is
+#' the same study.
+#' @noRd
+db_save_studies <- function(con, studies) {
+  DBI::dbWithTransaction(con, {
+    for (id in names(studies)) {
+      DBI::dbExecute(con, sprintf("UPDATE dataset SET %s WHERE id = :id", paste(sprintf("%s = :%s", STUDY, STUDY), collapse = ", ")),
+                     params = c(studies[[id]][STUDY], list(id = as.integer(id))))
+    }
+    DBI::dbExecute(con, "UPDATE dataset SET colectica_url = (SELECT o.colectica_url FROM dataset o WHERE o.project =
+                         dataset.project AND o.round = dataset.round AND o.wave = dataset.wave AND o.country =
+                         dataset.country AND o.colectica_url IS NOT NULL ORDER BY o.is_latest DESC, o.id DESC LIMIT 1)
+                         WHERE colectica_url IS NULL")
   })
   invisible()
 }
@@ -167,7 +196,7 @@ db_select <- function(con, project = NULL, round = NULL, wave = NULL, country = 
     where <- c(where, "f.sha256 IS NOT NULL", "COALESCE(f.can_download, 1) = 1")
   }
   sql <- paste("SELECT d.*, f.download_id, f.label, f.size_mb, f.url, f.sha256, f.can_download, f.local_path, f.fetched,",
-               "c.citation,", # NA until ggp_cite() has read the page, or if the page has none
+               "COALESCE(c.citation, d.generated_citation) AS citation,", # NA until ggp_cite() has run
                "(SELECT COUNT(*) FROM file WHERE dataset_id = d.id) AS n_files",
                "FROM dataset d LEFT JOIN file f ON f.dataset_id = d.id",
                "LEFT JOIN citation c ON c.round = d.round AND c.wave = d.wave AND c.country = d.country",

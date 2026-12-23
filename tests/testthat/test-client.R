@@ -301,3 +301,50 @@ test_that("cite links the page's citations to the downloaded releases", {
   expect_equal(suppressMessages(ggp_cite(p))$citation, x$found$citation[2])
   expect_equal(nrow(cite(page, country = "nl")), 0L)  # not downloaded
 })
+
+test_that("a study description: no link, and the dates of several waves", {
+  d <- parse_dataset(paste0("<h1>Austria &ndash; Wave 1\n<span>v1.0</span></h1><dt>Title</dt>\n<dd>GGS Wave 1 &amp; Wave 2</dd>",
+                            "<dt>Data Collection Date</dt><dd>Monday, October 31, 2022 - Sunday, March 12, 2023</dd>"))
+  expect_equal(d, list(title = "Austria \u2013 Wave 1 v1.0", country_name = "Austria", colectica_url = NA_character_,
+                       collected_from = NA_character_, collected_to = NA_character_))
+  expect_null(parse_dataset("<h1>Page not found</h1>"))
+})
+
+test_that("cite generates what the page lacks and links the studies", {
+  local_api()
+  p <- suppressMessages(ggp_client(withr::local_tempdir(), KEY))
+  suppressMessages(ggp_download(p, country = c("at", "us"), all_versions = TRUE))
+  quote <- "A. (2024). Harmonized Generations and Gender Survey - Round II, Wave 1 (2022) (Version 1.0) [Data set]."
+  doi <- \(id) list(attributes = list(doi = paste0("10.71560/ggs2.", id), publicationYear = 2025,
+                                     creators = list(list(name = "Ann Author"), list(name = "Bo Writer"))))
+  dois <- list(doi("at.w1"), doi("at.w1.v1.0"))  # the first covers all versions: no release
+  cite <- function() {
+    r <- testthat::with_mocked_bindings(suppressMessages(ggp_cite(p)), fetch_body = \(p, path) {
+      if (path == DATACITE_URL) as.character(jsonlite::toJSON(list(data = dois), auto_unbox = TRUE)) else
+        paste0('<h3>Austria</h3><p data-cite-text="', quote, '"></p>')
+    }, .package = "ggpclient")
+    r[match(c("ggs2-at-wave1", "ggs2-at-wave1-v1-0", "ffs-us-thefamilyandfertilitysurvey"), r$slug), ]
+  }
+  title <- paste("Austria Harmonized Generations and Gender Survey - Round II, Wave 1 (2022\u20132023) (Version 1.1)",
+                 "[Data set]. GGP Data Archive. ")
+  generated <- paste0("Generations and Gender Programme. (n.d.). ", title, "https://www.ggp-i.org/dataset/ggs2-at-wave1-v1-1/")
+  r <- cite()
+  expect_equal(r$citation, c(generated, paste(quote, "https://doi.org/10.71560/ggs2.at.w1.v1.0"), NA))  # FFS: its page is 404
+  expect_equal(r$generated_citation, c(generated, NA, NA))
+  expect_equal(r$colectica_url, c(rep("https://ggp.colectica.org/item/int.ggp/abc", 2), NA))
+
+  suppressMessages(ggp_sync(p))  # keeps what cite read
+  dois <- c(dois, list(doi("AT.W1.V1.1")))
+  expect_equal(cite()$citation[1], paste0("Ann Author; Bo Writer. (2025). ", title, "https://doi.org/10.71560/ggs2.AT.W1.V1.1"))
+  n_read <- \() sub(".*pages of ([0-9]+) datasets.*", "\\1", utils::tail(grep("cite: reading", readLines(p$log), value = TRUE), 1))
+  expect_equal(n_read(), "3")  # those whose page is 404: the two Austrian ones were read before
+  p$force <- TRUE
+  cite()
+  expect_equal(n_read(), "5")
+
+  d <- parse_files(api_files())$found[["ggs2-at-wave1"]]
+  d$version <- "1.2"
+  db_upsert(p$con, "ggs2-at-wave1", d)  # another release: nothing of the old one stays
+  row <- DBI::dbGetQuery(p$con, "SELECT title, colectica_url, generated_citation FROM dataset WHERE slug = 'ggs2-at-wave1'")
+  expect_true(all(is.na(row)))
+})

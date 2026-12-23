@@ -53,6 +53,9 @@ api_handler <- function(req, res) {
     return(res$set_header("content-type", "application/json")$send(
       if (is.null(auth)) locals$files_json_public else locals$files_json))
   }
+  if (!is.null(locals$pages[[path]])) { # a dataset's page on the website: the key goes to the API only
+    return(if (is.null(auth)) res$send(locals$pages[[path]]) else json(500L, "the key was sent"))
+  }
   id <- sub("^/api/v1/files/([0-9]+)/download$", "\\1", path)
   f <- locals$downloads[[id]]
   if (identical(id, path) || is.null(f)) {
@@ -95,6 +98,13 @@ start_api <- function(env, at_zip = AT_ZIP, mode = NULL) {
     body <- file_content(f[[1]], at_zip)
     list(body = body, sha256 = sha256_of(body))
   }), vapply(FILES, \(f) as.character(f[[1]]), ""))
+  study_page <- \(version, link = "") paste0(
+    "<h1 class='x'>Austria &ndash; Wave 1 <span>v", version, "</span></h1>", link, "<dl><dt>Title</dt> <dd><p>Generations and ",
+    "Gender Survey</p></dd> <dt>Data Collection Date</dt> <dd>Monday, October 31, 2022 - Sunday, March 12, 2023</dd></dl>")
+  app$locals$pages <- list(
+    "/dataset/ggs2-at-wave1/" = study_page("1.1", paste0('<a href="https://ggp.colectica.org/item/int.ggp/abc">',
+                                                         "Explore Dataset on Colectica</a>")),
+    "/dataset/ggs2-at-wave1-v1-0/" = study_page("1.0")) # no link: the study of the other release
   app$locals$mode <- mode
   app$locals$calls <- 0L
   app$use(api_handler)

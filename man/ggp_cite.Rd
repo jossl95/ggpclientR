@@ -27,17 +27,27 @@ not in the catalogue is an error.}
 }
 \value{
 A data frame like that of \code{\link[=ggp_rows]{ggp_rows()}}, with one row for each downloaded dataset you choose (default: the
-client's rows, see \code{\link[=ggp_client]{ggp_client()}}). Its \code{citation} is \code{NA} if the page has none for that release.
+client's rows, see \code{\link[=ggp_client]{ggp_client()}}). \code{generated_citation} is \code{NA} if the \code{citation} is the GGP's own, and
+\code{colectica_url} if the GGP links no study (FFS, the pilots and a few others).
 }
 \description{
-Reads the citations on the GGP's
-\href{https://www.ggp-i.org/data/citation-guidelines/}{citation guidelines page} into the catalogue and links them to the
-downloaded datasets by round, wave, country and version. The page lists GGS-II only, and not every release. If it
-cannot be read, the citations read earlier are used, with a warning.
+Reads the citations and the links to the studies on \href{https://ggp.colectica.org}{Colectica} into the catalogue, for all
+datasets, and returns the downloaded ones you choose.
+}
+\details{
+The citation is the one on the GGP's
+\href{https://www.ggp-i.org/data/citation-guidelines/}{citation guidelines page}, with the DOI of DataCite if it has none.
+The page lists GGS-II only, and not every release. The others get a citation in the same format, made from DataCite
+and the study description on the dataset's own GGP page. Without a DOI neither names authors or a year, so the
+programme is the author and the year is "n.d.": look the study team up on Colectica before you publish.
+
+The first time this reads the page of every dataset, which takes a minute; after that only those of new releases
+(all with \code{ggp_client(force = TRUE)}). If the guidelines page cannot be read, what was read earlier is used, with a
+warning.
 }
 \examples{
 \dontrun{
-ggp_cite(p)[c("stem", "citation")]
+ggp_cite(p)[c("stem", "citation", "colectica_url")]
 writeLines(na.omit(ggp_cite(p, project = "ggs", round = 2)$citation))
 }
 }

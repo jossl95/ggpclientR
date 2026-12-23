@@ -12,7 +12,7 @@ contract: a file written by one is read by the other. The contract is on
 - the same catalogue (`catalogue.sqlite`, built from `GET /api/v1/files` by the same rules) and the same API key
   (`GGP_API_KEY`, or a `.env` file in the working directory), never written anywhere;
 - the same citations, read from the GGP citation guidelines page into the catalogue's `citation` table and matched by
-  round, wave, country and version;
+  round, wave, country and version; the same generated citations for the other releases, and the same links to Colectica;
 - the same naming: project, country and wave from the API's `collection`, `country` and `wave`; a country without a
   code takes the part of the dataset id that stands in for it (`ggs1-country-10-wave1`: `COUNTRY-10`); files marked
   `can_download: false` are not downloadable rows;
