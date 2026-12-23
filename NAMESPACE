@@ -2,6 +2,7 @@
 
 S3method(print,ggp_client)
 S3method(print,ggp_result)
+export(ggp_cite)
 export(ggp_client)
 export(ggp_consolidate)
 export(ggp_convert_ffs)

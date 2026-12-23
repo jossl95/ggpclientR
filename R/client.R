@@ -195,7 +195,9 @@ api_request <- function(p, path) {
     httr2::req_user_agent(USER_AGENT) |>
     httr2::req_timeout(60) |>
     httr2::req_error(is_error = \(resp) FALSE) # statuses are handled here
-  if (!is.na(p$api_key())) req <- httr2::req_auth_bearer_token(req, p$api_key())
+  if (!is.na(p$api_key()) && startsWith(path, "/api/")) { # not to the website's pages
+    req <- httr2::req_auth_bearer_token(req, p$api_key())
+  }
   req
 }
 
@@ -535,6 +537,44 @@ ggp_stata <- function(p, project = NULL, round = NULL, wave = NULL, country = NU
   names <- names(consolidation_groups(rows, p$downloads, p$processed))
   files <- file.path(p$consolidated, paste0(names, ".parquet"))
   stata_files(files[file.exists(files)], p$force, concurrency, p$log)
+}
+
+#' How to cite the downloaded datasets
+#'
+#' Reads the citations on the GGP's
+#' [citation guidelines page](https://www.ggp-i.org/data/citation-guidelines/) into the catalogue and links them to the
+#' downloaded datasets by round, wave, country and version. The page lists GGS-II only, and not every release. If it
+#' cannot be read, the citations read earlier are used, with a warning.
+#'
+#' @param p A [ggp_client()].
+#' @inheritParams ggp_download
+#' @return A data frame like that of [ggp_rows()], with one row for each downloaded dataset you choose (default: the
+#'   client's rows, see [ggp_client()]). Its `citation` is `NA` if the page has none for that release.
+#' @examples
+#' \dontrun{
+#' ggp_cite(p)[c("stem", "citation")]
+#' writeLines(na.omit(ggp_cite(p, project = "ggs", round = 2)$citation))
+#' }
+#' @export
+ggp_cite <- function(p, project = NULL, round = NULL, wave = NULL, country = NULL, ids = NULL, all_versions = FALSE) {
+  x <- tryCatch({
+    x <- parse_citations(fetch_body(p, CITATIONS_PATH))
+    if (is.null(x$found)) cli::cli_abort("no citations found on {ggp_base()}{CITATIONS_PATH}", class = "ggp_error")
+    x
+  }, error = \(e) {
+    if (!DBI::dbGetQuery(p$con, "SELECT COUNT(*) AS n FROM citation")$n) stop(e)
+    ggp_log(p$log, "warning", "cite: using the citations read earlier: %s", conditionMessage(e))
+    NULL
+  })
+  if (!is.null(x)) {
+    for (text in names(x$skipped)) ggp_log(p$log, "warning", "cite: left out: %s: %s", x$skipped[[text]], text)
+    db_save_citations(p$con, x$found)
+  }
+  rows <- step_rows(p, NULL, list(project = project, round = round, wave = wave, country = country, ids = ids,
+                                  all_versions = all_versions))
+  rows <- rows[!is.na(rows$local_path) & !duplicated(rows$slug), , drop = FALSE]
+  rownames(rows) <- NULL
+  rows
 }
 
 #' Convert one FFS dataset to Stata or SPSS

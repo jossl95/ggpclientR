@@ -90,6 +90,18 @@ The consolidated labels are harmonized over the countries, each country voting o
 - codes are never changed;
 - `original_labels` lists, for every value countries label differently, each wording and the files that use it.
 
+## Citations
+
+The GGP asks you to cite every dataset you use, by country, wave and version. `ggp_cite(p)` reads the citations on the
+[citation guidelines page](https://www.ggp-i.org/data/citation-guidelines/) and returns the datasets you downloaded,
+each with its `citation`; it takes the usual filters. They are kept in the catalogue, so `ggp_rows()` has them too. The
+page lists GGS-II only, and not every release: the others have `NA`. The page also has the acknowledgement and funding
+texts to add to a publication.
+
+```r
+ggp_cite(p)[c("stem", "citation")]
+```
+
 ## Reading data: labelled, rds, background steps
 
 - `ggp_read("file.dta")` (also `.sav` and `.rds`) uses haven and returns labelled columns; `labelled = FALSE` gives the

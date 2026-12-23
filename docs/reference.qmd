@@ -19,6 +19,7 @@ as `download: 5 done, 2 skipped, 0 failed`; its fields are `done`, `skipped` and
 | `ggp_preprocess(p, filters, rows, async = FALSE)` | data files to parquet + meta.json |
 | `ggp_consolidate(p, filters, rows, async = FALSE)` | one dataset per round and wave, with harmonized labels |
 | `ggp_stata(p, filters, rows, concurrency = 1, async = FALSE)` | the consolidated datasets as labelled Stata files |
+| `ggp_cite(p, filters)` | the downloaded datasets, each with its `citation` from the [GGP citation guidelines](https://www.ggp-i.org/data/citation-guidelines/) (`NA`: not on the page) |
 | `ggp_stop_workers()` | stop the background processes (they end with your R session anyway) |
 
 ## Reading and converting

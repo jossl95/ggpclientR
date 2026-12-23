@@ -1,3 +1,9 @@
+# ggpclient (unreleased)
+
+* `ggp_cite()` reads the citations on the GGP citation guidelines page and links them to the downloaded datasets by
+  round, wave, country and version. They are stored in the new `citation` table of the catalogue, which the Python
+  package shares.
+
 # ggpclient 0.5.0
 
 * A successful `ggp_sync()` is now a transactional current mirror of the usable API response. Datasets and file rows

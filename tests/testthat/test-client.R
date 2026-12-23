@@ -271,3 +271,33 @@ test_that("a download is tried again until the checksum matches", {
   expect_match(x$r$failed$error, "HTTP 409: The file has changed. (the file changed since the last sync: run sync)",
                fixed = TRUE)
 })
+
+test_that("cite links the page's citations to the downloaded releases", {
+  quote <- \(version, tail = "") paste0(
+    '<div data-cite-text="O&#x27;Hara, A., &amp; B. (2024). Harmonized Generations and Gender Survey - Round II, ',
+    "Wave 1 (2022) (Version ", version, ") [Data set]. GGP Data Archive.", tail, '"></div>')
+  page <- paste0("<h3><b>Austria</b></h3>", quote("1.0"), quote("1.1", " https://doi.org/10.71560/ggs2.at.w1.v1.1"),
+                 "<h3>Ta\u00efwan</h3>", quote("1.0"), "<h3>Argentina (Buenos Aires)</h3>", quote("1.2"),
+                 "<h3>Newland</h3>", quote("1.0", " https://doi.org/10.71560/ggs2.zz.w1.v1.0"),
+                 "<h3>Oldland</h3>", quote("1.0"), '<p data-cite-text="no release"></p>')
+  x <- parse_citations(page)
+  expect_equal(do.call(paste, x$found[1:4]), c("2 w1 AT 1.0", "2 w1 AT 1.1", "2 w1 TW 1.0", "2 w1 AR 1.2", "2 w1 ZZ 1.0"))
+  expect_match(x$found$citation[1], "^O'Hara, A., & B. \\(2024\\)\\.")
+  expect_equal(unlist(x$skipped, use.names = FALSE), c("unknown country 'Oldland'", "no round, wave and version in it"))
+
+  local_api()
+  p <- suppressMessages(ggp_client(withr::local_tempdir(), KEY))
+  expect_true("Authorization" %in% names(api_request(p, FILES_PATH)$headers))
+  expect_false("Authorization" %in% names(api_request(p, CITATIONS_PATH)$headers))  # the key goes to the API only
+  suppressMessages(ggp_download(p, country = c("at", "us"), all_versions = TRUE))
+  expect_error(suppressMessages(ggp_cite(p)), "HTTP 404", class = "ggp_error")  # no page, and none read before
+  cite <- \(body, ...) testthat::with_mocked_bindings(suppressMessages(ggp_cite(p, ...)), fetch_body = \(...) body,
+                                                      .package = "ggpclient")
+  r <- cite(page)
+  expect_equal(r$citation[match(c("ggs2-at-wave1", "ggs2-at-wave1-v1-0", "ffs-us-thefamilyandfertilitysurvey"), r$slug)],
+               c(x$found$citation[2:1], NA))
+  expect_equal(nrow(r), 3L)
+  expect_equal(cite("<p>redesigned</p>", country = "at")$citation, x$found$citation[2])  # those read before stay
+  expect_equal(suppressMessages(ggp_cite(p))$citation, x$found$citation[2])
+  expect_equal(nrow(cite(page, country = "nl")), 0L)  # not downloaded
+})

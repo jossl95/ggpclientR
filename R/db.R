@@ -19,7 +19,12 @@ SCHEMA <- c(
      can_download INTEGER,
      local_path TEXT,
      fetched TEXT,
-     downloaded_at TEXT)"
+     downloaded_at TEXT)",
+  # by release, not dataset id: a slug moves on to the next version
+  "CREATE TABLE IF NOT EXISTS citation (
+     round INTEGER NOT NULL, wave TEXT NOT NULL, country TEXT NOT NULL, version TEXT NOT NULL,
+     citation TEXT NOT NULL,
+     PRIMARY KEY (round, wave, country, version))"
 )
 
 db_connect <- function(path) {
@@ -83,6 +88,16 @@ db_prune <- function(con, slugs) {
   stale <- sprintf("(SELECT id FROM dataset WHERE slug NOT IN (%s))", marks)
   DBI::dbExecute(con, paste("DELETE FROM file WHERE dataset_id IN", stale), params = as.list(slugs))
   DBI::dbExecute(con, sprintf("DELETE FROM dataset WHERE slug NOT IN (%s)", marks), params = as.list(slugs))
+  invisible()
+}
+
+#' Replace the stored citations by found (see parse_citations)
+#' @noRd
+db_save_citations <- function(con, found) {
+  DBI::dbWithTransaction(con, {
+    DBI::dbExecute(con, "DELETE FROM citation")
+    DBI::dbAppendTable(con, "citation", found)
+  })
   invisible()
 }
 
@@ -152,8 +167,11 @@ db_select <- function(con, project = NULL, round = NULL, wave = NULL, country = 
     where <- c(where, "f.sha256 IS NOT NULL", "COALESCE(f.can_download, 1) = 1")
   }
   sql <- paste("SELECT d.*, f.download_id, f.label, f.size_mb, f.url, f.sha256, f.can_download, f.local_path, f.fetched,",
+               "c.citation,", # NA until ggp_cite() has read the page, or if the page has none
                "(SELECT COUNT(*) FROM file WHERE dataset_id = d.id) AS n_files",
-               "FROM dataset d LEFT JOIN file f ON f.dataset_id = d.id")
+               "FROM dataset d LEFT JOIN file f ON f.dataset_id = d.id",
+               "LEFT JOIN citation c ON c.round = d.round AND c.wave = d.wave AND c.country = d.country",
+               "AND c.version = d.version")
   if (length(where)) sql <- paste(sql, "WHERE", paste(where, collapse = " AND "))
   DBI::dbGetQuery(con, paste(sql, "ORDER BY d.id, f.download_id"), params = if (length(args)) args)
 }
